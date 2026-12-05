@@ -7,7 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 
 @SpringBootApplication
 @ConfigurationPropertiesScan
-@MapperScan({"com.example.stock.market.mapper", "com.example.stock.watchlist"})
+@MapperScan({"com.example.stock.market.mapper", "com.example.stock.watchlist", "com.example.stock.backtest.mapper"})
 public class StockApplication {
 
     public static void main(String[] args) {

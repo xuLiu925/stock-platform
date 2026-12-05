@@ -8,7 +8,7 @@ HOST="jgsupply@100.72.3.82"
 DIR="/data/stock-platform"
 
 cd "$(dirname "$0")/.."
-tar czf - docker-compose.yml .env.example collector-py scripts \
+tar czf - docker-compose.yml .env.example collector-py rocketmq-conf scripts \
   | ssh -o BatchMode=yes "$HOST" "mkdir -p $DIR && tar xzf - -C $DIR"
 echo "已同步到 $HOST:$DIR"
 

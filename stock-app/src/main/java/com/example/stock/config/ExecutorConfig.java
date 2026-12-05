@@ -37,6 +37,23 @@ public class ExecutorConfig {
                 new ThreadPoolExecutor.CallerRunsPolicy());
     }
 
+    /**
+     * 回测线程池：一个回测任务里的多只股票并行计算。和采集不同，这里主要是 CPU 计算加少量查库，
+     * 线程数按配置（默认 4）；队列满时 CallerRunsPolicy 让消费线程自己算，起到反压作用。
+     * <p>
+     * 和 RocketMQ 消费线程分开：消费线程只负责“领任务、等结果、写报告”，避免两类任务互相占满线程。
+     */
+    @Bean(destroyMethod = "shutdown")
+    public ThreadPoolExecutor backtestExecutor(StockProperties props) {
+        StockProperties.Executor cfg = props.backtest().executor();
+        return new ThreadPoolExecutor(
+                cfg.coreSize(), cfg.maxSize(),
+                60, TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(cfg.queueCapacity()),
+                namedThreadFactory("backtest-"),
+                new ThreadPoolExecutor.CallerRunsPolicy());
+    }
+
     /** 延迟双删的第二次删除用。单线程即可：任务只是一条 DEL */
     @Bean(destroyMethod = "shutdown")
     public ScheduledExecutorService cacheEvictScheduler() {

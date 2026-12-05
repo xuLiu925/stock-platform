@@ -67,6 +67,20 @@ stock:
     watchlist-ttl: 24h
     watchlist-max: 50
     rank-ttl: 7d
+  backtest:
+    max-symbols: 20
+    earliest-start: 2015-01-01
+    # 回测一般几秒内完成；RUNNING 超过 60 秒视为执行者已挂，重投的消息可以接手
+    running-lease: 60s
+    max-trades-stored: 500
+    # 故障演练开关，平时保持关闭
+    fault-strategy-enabled: false
+    local-tx-fault: NONE
+    local-tx-fault-delay: 20s
+    executor:
+      core-size: 4
+      max-size: 4
+      queue-capacity: 200
   # 股票池：故意包含 INTC、DIS、PFE 这类近年表现差的股票，避免只挑赢家造成幸存者偏差
   pool:
     - { symbol: AAPL,  name: "Apple Inc.",                    exchange: NASDAQ }
@@ -102,6 +116,16 @@ xxl:
     port: 9999
     log-path: ./logs/xxl-job
     log-retention-days: 7
+
+# RocketMQ 在 R730，经 SSH 隧道 -L 23876（NameServer）-L 23911/-L 23909（Broker）访问。
+# Broker 向 NameServer 注册的地址是 127.0.0.1:23911，所以本地通过隧道能直接连上。
+rocketmq:
+  name-server: 127.0.0.1:23876
+  producer:
+    group: backtest-producer
+    # 发送超时短一些：Broker 不可用时尽快返回 503，而不是让提交接口卡住
+    send-message-timeout: 3000
+    retry-times-when-send-failed: 1
 
 logging:
   level:

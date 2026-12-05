@@ -81,3 +81,93 @@ services:
         --spring.datasource.username=xxljob
         --spring.datasource.password=${XXL_JOB_DB_PASSWORD:?请在 .env 中设置}
         --xxl.job.logretentiondays=14
+
+  # ---- RocketMQ（第 3 阶段：异步回测）----
+  # 镜像以 uid 3000（rocketmq）运行，而宿主机上挂载的目录属于 jgsupply：
+  # 先用一次性容器以 root 身份把数据目录交给 uid 3000，再启动 NameServer 和 Broker
+  rocketmq-init:
+    image: apache/rocketmq:5.5.0
+    user: root
+    entrypoint: ["sh", "-c", "chown -R 3000:3000 /data/store /data/logs"]
+    volumes:
+      - ./rocketmq/store:/data/store
+      - ./rocketmq/logs:/data/logs
+
+  rocketmq-namesrv:
+    image: apache/rocketmq:5.5.0
+    restart: unless-stopped
+    command: ["sh", "mqnamesrv"]
+    environment:
+      HEAP_OPTS: "-Xms256m -Xmx256m -Xmn128m"
+      # 镜像里的 JVM 默认东八区，日志时间会和其他服务对不上，统一成 UTC
+      JAVA_OPT_EXT: "-Duser.timezone=UTC"
+      TZ: UTC
+    ports:
+      - "127.0.0.1:23876:9876"
+    volumes:
+      - ./rocketmq/logs:/home/rocketmq/logs
+    depends_on:
+      rocketmq-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/9876"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  rocketmq-broker:
+    image: apache/rocketmq:5.5.0
+    restart: unless-stopped
+    command: ["sh", "mqbroker", "-n", "rocketmq-namesrv:9876", "-c", "/home/rocketmq/broker.conf"]
+    environment:
+      # 堆从默认 2G 降到 512M；直接内存保留默认的 1G。
+      # 教训（2026-12-05 实测）：曾把直接内存压到 256M，并发提交 40 个任务时 Netty 申请直接内存失败
+      # （OutOfDirectMemoryError），11 个事务消息的提交请求和之后的回查全部失败，任务一直 PENDING。
+      # 原因：Netty 池化分配器默认按 CPU 核数（R730 是 40 线程）创建 arena，每个 arena 按 4MB 申请，256M 不够
+      HEAP_OPTS: "-Xms512m -Xmx512m -Xmn256m -XX:MaxDirectMemorySize=1g"
+      JAVA_OPT_EXT: "-Duser.timezone=UTC"
+      TZ: UTC
+    ports:
+      # 容器内外端口一致（见 broker.conf 的 brokerIP1 说明）。23909 是 listenPort-2 的快速通道
+      - "127.0.0.1:23911:23911"
+      - "127.0.0.1:23909:23909"
+    volumes:
+      - ./rocketmq-conf/broker.conf:/home/rocketmq/broker.conf:ro
+      - ./rocketmq/store:/home/rocketmq/store
+      - ./rocketmq/logs:/home/rocketmq/logs
+    depends_on:
+      rocketmq-namesrv:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/23911"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  # 控制台用主机网络：Broker 注册的地址是 127.0.0.1:23911，只有宿主机网络里才能连上。
+  # 只监听 127.0.0.1:23881；登录账号 admin，密码取自 .env 的 ROCKETMQ_DASHBOARD_PASSWORD
+  rocketmq-dashboard:
+    image: apacherocketmq/rocketmq-dashboard:2.1.0
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      rocketmq-broker:
+        condition: service_healthy
+    environment:
+      DASHBOARD_PASSWORD: ${ROCKETMQ_DASHBOARD_PASSWORD:-}
+      JAVA_OPTS: >-
+        -Xmx384m -Duser.timezone=UTC
+        -Dserver.address=127.0.0.1 -Dserver.port=23881
+        -Drocketmq.config.namesrvAddrs[0]=127.0.0.1:23876
+        -Drocketmq.config.isVIPChannel=false
+        -Drocketmq.config.loginRequired=true
+        -Drocketmq.config.dataPath=/data
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        test -n "$$DASHBOARD_PASSWORD" || { echo "请在 .env 中设置 ROCKETMQ_DASHBOARD_PASSWORD"; exit 1; };
+        printf 'admin=%s,1\n' "$$DASHBOARD_PASSWORD" > /data/users.properties &&
+        exec java $$JAVA_OPTS -Dspring.security.user.password="$$DASHBOARD_PASSWORD" -jar /rocketmq-dashboard.jar
+    volumes:
+      - ./rocketmq/dashboard:/data
