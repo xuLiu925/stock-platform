@@ -3,6 +3,7 @@ package com.example.stock.common;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -26,7 +27,7 @@ public class GlobalExceptionHandler {
                 "参数 " + e.getName() + " 格式错误: " + e.getValue()));
     }
 
-    @ExceptionHandler({MissingServletRequestParameterException.class,
+    @ExceptionHandler({MissingServletRequestParameterException.class, MissingRequestHeaderException.class,
             ConstraintViolationException.class, HandlerMethodValidationException.class,
             IllegalArgumentException.class})
     public ResponseEntity<ApiResponse<Void>> handleBadRequest(Exception e) {

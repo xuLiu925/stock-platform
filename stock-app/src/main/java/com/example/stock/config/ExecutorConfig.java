@@ -6,6 +6,8 @@ import org.springframework.context.annotation.Configuration;
 
 import java.time.Clock;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -33,6 +35,12 @@ public class ExecutorConfig {
                 new ArrayBlockingQueue<>(cfg.queueCapacity()),
                 namedThreadFactory("collect-"),
                 new ThreadPoolExecutor.CallerRunsPolicy());
+    }
+
+    /** 延迟双删的第二次删除用。单线程即可：任务只是一条 DEL */
+    @Bean(destroyMethod = "shutdown")
+    public ScheduledExecutorService cacheEvictScheduler() {
+        return Executors.newSingleThreadScheduledExecutor(namedThreadFactory("cache-evict-"));
     }
 
     @Bean

@@ -23,6 +23,24 @@
         SELECT MAX(trade_date) FROM stock_daily WHERE stock_id = #{stockId}
     </select>
 
+    <select id="selectMaxTradeDate" resultType="java.time.LocalDate">
+        SELECT MAX(trade_date) FROM stock_daily
+    </select>
+
+    <!-- 每只股票当天行情 + 前一个交易日收盘价：相关子查询取"早于当天的最大日期"，走 uk_stock_date -->
+    <select id="selectDayChanges" resultType="com.example.stock.market.entity.DayChangeRow">
+        SELECT s.symbol, s.name, d.close_price, d.volume, p.close_price AS prev_close, ca.value AS split_ratio
+        FROM stock_daily d
+        JOIN stock s ON s.id = d.stock_id AND s.status = 1
+        LEFT JOIN stock_daily p
+               ON p.stock_id = d.stock_id
+              AND p.trade_date = (SELECT MAX(x.trade_date) FROM stock_daily x
+                                  WHERE x.stock_id = d.stock_id AND x.trade_date &lt; d.trade_date)
+        LEFT JOIN corporate_action ca
+               ON ca.stock_id = d.stock_id AND ca.action_date = d.trade_date AND ca.action_type = 'SPLIT'
+        WHERE d.trade_date = #{date}
+    </select>
+
     <select id="countRange" resultType="long">
         SELECT COUNT(*) FROM stock_daily
         WHERE stock_id = #{stockId} AND trade_date BETWEEN #{start} AND #{end}

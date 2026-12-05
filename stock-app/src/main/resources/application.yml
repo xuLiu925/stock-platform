@@ -15,6 +15,15 @@ spring:
     password: ${DB_PASSWORD:}
     hikari:
       maximum-pool-size: 10
+  data:
+    redis:
+      # R730 上的 Redis，经 SSH 隧道 -L 26379 访问；密码放 application-local.yml
+      host: 127.0.0.1
+      port: 26379
+      password: ${REDIS_PASSWORD:}
+      # 超时设短：Redis 出问题时快速失败并降级到数据库，而不是让接口卡住（Lettuce 默认 60 秒）
+      timeout: 500ms
+      connect-timeout: 500ms
   flyway:
     enabled: true
     locations: classpath:db/migration
@@ -49,10 +58,15 @@ stock:
       core-size: 4
       max-size: 4
       queue-capacity: 200
-    schedule:
-      # 默认关闭：本地应用不常驻。第 2 阶段改用 XXL-JOB
-      enabled: false
-      cron: "0 30 22 * * MON-FRI"   # 美东时间，Yahoo 当日数据约 21:15 才出现
+  cache:
+    daily-ttl: 6h
+    ttl-jitter: 30m
+    null-ttl: 60s
+    rebuild-lock-ttl: 5s
+    breaker-open: 10s
+    watchlist-ttl: 24h
+    watchlist-max: 50
+    rank-ttl: 7d
   # 股票池：故意包含 INTC、DIS、PFE 这类近年表现差的股票，避免只挑赢家造成幸存者偏差
   pool:
     - { symbol: AAPL,  name: "Apple Inc.",                    exchange: NASDAQ }
@@ -75,6 +89,19 @@ stock:
     - { symbol: INTC,  name: "Intel Corp.",                   exchange: NASDAQ }
     - { symbol: DIS,   name: "Walt Disney Co.",               exchange: NYSE }
     - { symbol: PFE,   name: "Pfizer Inc.",                   exchange: NYSE }
+
+# XXL-JOB 执行器。调度中心在 R730（隧道 -L 28080），它回调执行器走反向隧道 -R 29999:127.0.0.1:9999，
+# 所以注册给调度中心的地址是 R730 视角的 127.0.0.1:29999。令牌放 application-local.yml
+xxl:
+  job:
+    enabled: true
+    admin-addresses: http://127.0.0.1:28080
+    access-token: ${XXL_JOB_ACCESS_TOKEN:}
+    appname: stock-app
+    address: http://127.0.0.1:29999
+    port: 9999
+    log-path: ./logs/xxl-job
+    log-retention-days: 7
 
 logging:
   level:

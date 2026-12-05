@@ -1,6 +1,7 @@
 package com.example.stock.collect;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.example.stock.cache.RedisKeys;
 import com.example.stock.common.BizException;
 import com.example.stock.common.ErrorCode;
 import com.example.stock.common.MarketClock;
@@ -12,8 +13,12 @@ import com.example.stock.market.entity.CollectTaskLog;
 import com.example.stock.market.entity.Stock;
 import com.example.stock.market.mapper.CollectTaskLogMapper;
 import com.example.stock.market.mapper.StockDailyMapper;
+import com.example.stock.market.service.DailyQueryService;
 import com.example.stock.market.service.StockService;
+import com.example.stock.rank.RankService;
 import lombok.extern.slf4j.Slf4j;
+import org.redisson.api.RLock;
+import org.redisson.api.RedissonClient;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
@@ -25,8 +30,11 @@ import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 
 /**
@@ -46,21 +54,25 @@ public class CollectService {
     private final StockDailyMapper dailyMapper;
     private final CollectTaskLogMapper taskLogMapper;
     private final ThreadPoolExecutor collectExecutor;
+    private final DailyQueryService dailyQueryService;
+    private final RankService rankService;
+    private final RedissonClient redisson;
     private final StockProperties props;
     private final Clock clock;
 
-    /** 同一时间只允许一个批次在跑：避免两次回补同时打上游，叠加触发限流 */
-    private final AtomicBoolean running = new AtomicBoolean(false);
-
     public CollectService(MarketDataSource dataSource, MarketDataWriter writer, StockService stockService,
                           StockDailyMapper dailyMapper, CollectTaskLogMapper taskLogMapper,
-                          ThreadPoolExecutor collectExecutor, StockProperties props, Clock clock) {
+                          ThreadPoolExecutor collectExecutor, DailyQueryService dailyQueryService,
+                          RankService rankService, RedissonClient redisson, StockProperties props, Clock clock) {
         this.dataSource = dataSource;
         this.writer = writer;
         this.stockService = stockService;
         this.dailyMapper = dailyMapper;
         this.taskLogMapper = taskLogMapper;
         this.collectExecutor = collectExecutor;
+        this.dailyQueryService = dailyQueryService;
+        this.rankService = rankService;
+        this.redisson = redisson;
         this.props = props;
         this.clock = clock;
     }
@@ -68,8 +80,12 @@ public class CollectService {
     public record BatchSubmitted(String batchId, String taskType, int submitted, int skipped, LocalDate rangeEnd) {
     }
 
+    /** 提交结果 + 整个批次完成的 Future（XXL-JOB 任务要等批次跑完才能汇报成功或失败） */
+    public record BatchHandle(BatchSubmitted info, CompletableFuture<Void> done) {
+    }
+
     /** 历史回补：从 start 拉到最近一个已收盘交易日。symbols 为空表示整个股票池 */
-    public BatchSubmitted submitBackfill(LocalDate start, Collection<String> symbols) {
+    public BatchHandle submitBackfill(LocalDate start, Collection<String> symbols) {
         LocalDate from = start != null ? start : props.collect().defaultStart();
         List<Stock> stocks = (symbols == null || symbols.isEmpty())
                 ? stockService.listActive()
@@ -78,7 +94,7 @@ public class CollectService {
     }
 
     /** 每日更新：每只股票从库里最后一个交易日的下一天开始拉；库里没有数据则从默认起点拉 */
-    public BatchSubmitted submitDaily() {
+    public BatchHandle submitDaily() {
         return submit(DAILY, stockService.listActive(), s -> {
             LocalDate latest = dailyMapper.selectLatestTradeDate(s.getId());
             return latest != null ? latest.plusDays(1) : props.collect().defaultStart();
@@ -95,10 +111,22 @@ public class CollectService {
         return logs;
     }
 
-    private BatchSubmitted submit(String taskType, List<Stock> stocks, Function<Stock, LocalDate> startOf) {
-        if (!running.compareAndSet(false, true)) {
-            throw new BizException(ErrorCode.COLLECT_RUNNING, "已有采集批次在执行，请稍后再试");
-        }
+    /**
+     * 同一时间只允许一个批次在跑（避免两次回补同时打上游、叠加触发限流）。用 Redis 分布式锁而不是 JVM 内的
+     * AtomicBoolean：应用部署多个实例时也只有一个批次。
+     * <p>
+     * 两个细节：
+     * <ul>
+     *   <li>Redisson 的锁属于"线程"，但这里加锁在请求线程、解锁在批次完成的回调线程。
+     *       所以用一个随机数当作持有者 ID，加锁和解锁都显式传它（tryLockAsync / unlockAsync 的 threadId 参数）；</li>
+     *   <li>不指定租期，由看门狗每 10 秒续期；应用崩溃后 30 秒锁自动释放，不会死锁。</li>
+     * </ul>
+     * Redis 不可用时拒绝提交（返回 503）：宁可这次不采集，也不冒两个批次同时跑的风险。
+     */
+    private BatchHandle submit(String taskType, List<Stock> stocks, Function<Stock, LocalDate> startOf) {
+        RLock lock = redisson.getLock(RedisKeys.COLLECT_LOCK);
+        long owner = ThreadLocalRandom.current().nextLong(Long.MIN_VALUE, 0);  // 负数，不会和真实线程 ID 冲突
+        acquire(lock, owner);
         try {
             String batchId = UUID.randomUUID().toString();
             LocalDate end = MarketClock.lastClosedSession(clock);
@@ -118,17 +146,51 @@ public class CollectService {
                 futures.add(CompletableFuture.runAsync(() -> runTask(task), collectExecutor));
             }
             long t0 = System.nanoTime();
-            CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).whenComplete((v, ex) -> {
-                running.set(false);
-                log.info("batch {} {} finished: {} tasks in {} ms", batchId, taskType, futures.size(),
-                        Duration.ofNanos(System.nanoTime() - t0).toMillis());
-            });
+            CompletableFuture<Void> done = CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new))
+                    .whenComplete((v, ex) -> {
+                        try {
+                            if (!futures.isEmpty()) {
+                                rebuildRank();
+                            }
+                        } finally {
+                            lock.unlockAsync(owner);
+                        }
+                        log.info("batch {} {} finished: {} tasks in {} ms", batchId, taskType, futures.size(),
+                                Duration.ofNanos(System.nanoTime() - t0).toMillis());
+                    });
             log.info("batch {} {} submitted: {} tasks, {} skipped, end={}", batchId, taskType,
                     futures.size(), skipped, end);
-            return new BatchSubmitted(batchId, taskType, futures.size(), skipped, end);
+            return new BatchHandle(new BatchSubmitted(batchId, taskType, futures.size(), skipped, end), done);
         } catch (RuntimeException e) {
-            running.set(false);
+            lock.unlockAsync(owner);
             throw e;
+        }
+    }
+
+    private static void acquire(RLock lock, long owner) {
+        boolean locked;
+        try {
+            locked = lock.tryLockAsync(owner).toCompletableFuture().get(3, TimeUnit.SECONDS);
+        } catch (ExecutionException | TimeoutException e) {
+            throw new BizException(ErrorCode.SERVICE_UNAVAILABLE, "Redis 不可用，无法获取采集锁，请稍后再试");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new BizException(ErrorCode.SERVICE_UNAVAILABLE, "获取采集锁被中断");
+        }
+        if (!locked) {
+            throw new BizException(ErrorCode.COLLECT_RUNNING, "已有采集批次在执行，请稍后再试");
+        }
+    }
+
+    /** 批次结束后重建最近交易日的排行。失败只记日志：排行下次查询时还会按需重建 */
+    private void rebuildRank() {
+        try {
+            LocalDate latest = dailyMapper.selectMaxTradeDate();
+            if (latest != null) {
+                rankService.rebuild(latest);
+            }
+        } catch (RuntimeException e) {
+            log.warn("rank rebuild after batch failed: {}", e.toString());
         }
     }
 
@@ -176,6 +238,8 @@ public class CollectService {
             String note = coverageNote(task, data);
             int bars = writer.saveBars(task.getStockId(), data);
             int actions = writer.saveActions(task.getStockId(), data);
+            // 先写数据库，再让缓存失效
+            dailyQueryService.evict(task.getStockId());
 
             upd = new CollectTaskLog();
             upd.setId(task.getId());

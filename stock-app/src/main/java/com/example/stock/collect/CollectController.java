@@ -26,13 +26,13 @@ public class CollectController {
     public ApiResponse<CollectService.BatchSubmitted> backfill(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate start,
             @RequestParam(required = false) List<String> symbols) {
-        return ApiResponse.ok(collectService.submitBackfill(start, symbols));
+        return ApiResponse.ok(collectService.submitBackfill(start, symbols).info());
     }
 
     /** 每日增量更新 */
     @PostMapping("/daily")
     public ApiResponse<CollectService.BatchSubmitted> daily() {
-        return ApiResponse.ok(collectService.submitDaily());
+        return ApiResponse.ok(collectService.submitDaily().info());
     }
 
     /** 查询某个批次每只股票的执行情况 */

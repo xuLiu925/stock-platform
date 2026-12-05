@@ -16,5 +16,6 @@ __pycache__/
 
 # 运行时数据（服务器上的 MySQL 数据目录、备份）
 mysql/
+redis/
 backups/
 logs/

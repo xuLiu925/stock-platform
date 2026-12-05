@@ -38,3 +38,46 @@ services:
       TZ: UTC
     ports:
       - "127.0.0.1:23800:8000"
+
+  redis:
+    image: redis:7.4.9
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?请在 .env 中设置}
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    # AOF 每秒刷盘：最多丢 1 秒数据。volatile-lru：内存满时只淘汰设了过期时间的缓存，
+    # 自选股这类没有过期时间的数据不会被挤掉
+    command: >-
+      sh -c 'exec redis-server --requirepass "$$REDIS_PASSWORD"
+      --appendonly yes --appendfsync everysec
+      --maxmemory 256mb --maxmemory-policy volatile-lru'
+    ports:
+      - "127.0.0.1:26379:6379"
+    volumes:
+      - ./redis/data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  # XXL-JOB 调度中心。用主机网络是因为它要回调执行器：执行器跑在开发电脑上，
+  # 通过 SSH 反向隧道映射到 R730 的 127.0.0.1:29999，只有主机网络里的进程能访问到。
+  # 管理界面只监听 127.0.0.1:28080，开发电脑通过 SSH 隧道访问。
+  xxl-job-admin:
+    image: xuxueli/xxl-job-admin:3.5.0
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      # 调度中心的 CRON 按它自己的时区解释：设成美东时间，"收盘后 22:30" 不受夏令时影响
+      TZ: America/New_York
+      JAVA_OPTS: "-Xmx512m -Duser.timezone=America/New_York"
+      PARAMS: >-
+        --server.address=127.0.0.1 --server.port=28080
+        --spring.datasource.url=jdbc:mysql://127.0.0.1:23306/xxl_job?useUnicode=true&characterEncoding=UTF-8&serverTimezone=America/New_York
+        --spring.datasource.username=xxljob
+        --spring.datasource.password=${XXL_JOB_DB_PASSWORD:?请在 .env 中设置}
+        --xxl.job.logretentiondays=14

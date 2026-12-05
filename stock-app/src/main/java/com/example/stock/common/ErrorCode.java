@@ -9,7 +9,9 @@ public enum ErrorCode {
     STOCK_NOT_FOUND(40400, HttpStatus.NOT_FOUND),
     BATCH_NOT_FOUND(40401, HttpStatus.NOT_FOUND),
     COLLECT_RUNNING(40900, HttpStatus.CONFLICT),
-    INTERNAL_ERROR(50000, HttpStatus.INTERNAL_SERVER_ERROR);
+    WATCHLIST_FULL(40901, HttpStatus.CONFLICT),
+    INTERNAL_ERROR(50000, HttpStatus.INTERNAL_SERVER_ERROR),
+    SERVICE_UNAVAILABLE(50300, HttpStatus.SERVICE_UNAVAILABLE);
 
     private final int code;
     private final HttpStatus httpStatus;

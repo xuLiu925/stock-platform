@@ -2,6 +2,7 @@ package com.example.stock.market.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.example.stock.market.entity.DailyRow;
+import com.example.stock.market.entity.DayChangeRow;
 import com.example.stock.market.entity.StockDaily;
 import org.apache.ibatis.annotations.Param;
 
@@ -16,6 +17,11 @@ public interface StockDailyMapper extends BaseMapper<StockDaily> {
     LocalDate selectLatestTradeDate(@Param("stockId") long stockId);
 
     long countRange(@Param("stockId") long stockId, @Param("start") LocalDate start, @Param("end") LocalDate end);
+
+    /** 全市场（股票池）最近一个有行情的交易日 */
+    LocalDate selectMaxTradeDate();
+
+    List<DayChangeRow> selectDayChanges(@Param("date") LocalDate date);
 
     List<DailyRow> selectRange(@Param("stockId") long stockId, @Param("start") LocalDate start,
                                @Param("end") LocalDate end, @Param("offset") long offset, @Param("limit") int limit);

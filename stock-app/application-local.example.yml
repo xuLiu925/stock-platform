@@ -1,4 +1,10 @@
-# 复制为 application-local.yml（同目录，已在 .gitignore 中），填入 R730 上 .env 里的 MYSQL_PASSWORD
+# 复制为 application-local.yml（同目录，已在 .gitignore 中），填入 R730 上 /data/stock-platform/.env 里的对应值
 spring:
   datasource:
-    password: change-me
+    password: change-me        # MYSQL_PASSWORD
+  data:
+    redis:
+      password: change-me      # REDIS_PASSWORD
+xxl:
+  job:
+    access-token: change-me    # XXL_JOB_ACCESS_TOKEN
