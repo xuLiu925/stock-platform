@@ -19,9 +19,16 @@ public interface SecFilingMapper extends BaseMapper<SecFiling> {
     List<Long> selectStaleFetched(@Param("before") LocalDateTime before, @Param("limit") int limit);
 
     @Update("UPDATE sec_filing SET status = 'INDEXED', chunk_count = #{chunks}, embed_model = #{model}, "
-            + "error_msg = NULL, indexed_at = #{now} WHERE id = #{id}")
+            + "chunker_version = #{chunker}, error_msg = NULL, indexed_at = #{now} WHERE id = #{id}")
     int markIndexed(@Param("id") long id, @Param("chunks") int chunks, @Param("model") String model,
-                    @Param("now") LocalDateTime now);
+                    @Param("chunker") int chunker, @Param("now") LocalDateTime now);
+
+    /** 用旧的向量模型或旧的切块规则建的索引，需要重建 */
+    @Select("<script>SELECT id FROM sec_filing WHERE status = 'INDEXED' "
+            + "AND (embed_model IS NULL OR embed_model &lt;&gt; #{model} OR COALESCE(chunker_version, 1) &lt;&gt; #{chunker}) "
+            + "<if test='symbol != null'>AND symbol = #{symbol} </if>ORDER BY id</script>")
+    List<Long> selectOutdated(@Param("model") String model, @Param("chunker") int chunker,
+                              @Param("symbol") String symbol);
 
     /** 只把还没成功的公告标记为失败：死信消息可能晚于一次成功的重建到达 */
     @Update("UPDATE sec_filing SET status = 'FAILED', error_msg = #{error} WHERE id = #{id} AND status <> 'INDEXED'")

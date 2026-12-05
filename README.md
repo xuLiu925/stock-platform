@@ -77,6 +77,7 @@
 | POST | `/api/filings/ask/stream` | 同上，SSE 流式：`sources` → `token`（多次）→ `done` 或 `error` |
 | POST | `/api/filings/sync?symbols=AAPL,MSFT&since=2025-12-01` | 抓取公告（异步，202）；平时由 XXL-JOB 任务 `filingSyncJob` 执行 |
 | POST | `/api/filings/{id}/reindex`、`/api/filings/resend-stale` | 重建一篇公告的索引；立即执行一次补偿扫描 |
+| POST | `/api/filings/reindex-outdated?symbol=` | 重建用旧向量模型或旧切块规则建的索引（不传 symbol 表示全部） |
 | GET | `/api/filings/index` | 别名指向的索引、各状态的公告数 |
 | POST | `/api/filings/indexer/pause`、`/api/filings/indexer/resume` | 暂停 / 恢复索引消费 |
 | POST | `/api/filings/index/rebuild?version=2` | 停写 → 按新 mapping 重建 → 切换别名 |
@@ -277,7 +278,7 @@ filingSyncJob / POST /api/filings/sync
 | 问答，一次性返回 | 7 个问题总耗时 31~72 s，中位数 47.7 s；检索约 0.1 s，其余是大模型 |
 | 问答，流式 | 资料 0.1 s 返回；新问题第一个字约 33 s（读提示词） |
 
-人工核对发现 1 个错误答案（摩根大通把分部数字当成公司数字，切块丢了表头），详见面试问答第 6 节。
+人工核对发现 1 个错误答案（摩根大通把分部数字当成公司数字，切块丢了表头），已改成表格感知切块（每块重复表头）并验证，详见面试问答第 6 节。
 
 故障演练（ES 宕机、向量模型和大模型不可用、错误引用、切换别名、重复同步）的过程和结果见 [面试问答第 7 节](docs/interview/phase4.md#7-故障演练)。
 
@@ -322,6 +323,7 @@ scripts/bench/            慢查询实验、接口压测、回测压测、搜索
 - 回测只做多、日线级别，不考虑停牌和涨跌停，没有仓位管理和再平衡。
 - ES 单节点、无副本、没有快照；HTTP 没开 TLS（只监听 127.0.0.1）。只抓最近一年的公告，8-K 只取前两个 EX-99 附件。
 - 问答是纯 CPU 推理，一次几十秒，同一时间只处理 1 个；没有重排序、没有多轮对话，检索效果没有系统评测。
+- 章节拆分依赖独占一行的 “Item 1A.” 标题，摩根大通 10-Q 这类版式不同的公告大部分落在 “Cover” 里。
 - 问题里夹带的指令会污染检索（见面试问答第 4 节），还没有做查询改写。
 - 索引和问答在同一台机器上抢 CPU：问答实测、重建索引前先暂停索引消费。
 - RocketMQ 5.5.0 的 `TransactionalOpBatchService` 在事务消息之后会空转占满一个核（上游已在开发分支修复），记录为已知问题，见面试问答第 8 节。

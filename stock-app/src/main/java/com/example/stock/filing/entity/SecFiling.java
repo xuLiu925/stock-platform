@@ -33,6 +33,7 @@ public class SecFiling {
     private String status;
     private Integer chunkCount;
     private String embedModel;
+    private Integer chunkerVersion;
     private String errorMsg;
     private LocalDateTime indexedAt;
     @TableField(insertStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.NEVER)

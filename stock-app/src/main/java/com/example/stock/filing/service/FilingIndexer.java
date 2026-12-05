@@ -70,7 +70,8 @@ public class FilingIndexer {
             log.warn("filing {} not found, skip", msg.filingId());
             return;
         }
-        if (!msg.force() && SecFiling.INDEXED.equals(f.getStatus()) && embedding.modelName().equals(f.getEmbedModel())) {
+        if (!msg.force() && SecFiling.INDEXED.equals(f.getStatus()) && embedding.modelName().equals(f.getEmbedModel())
+                && Integer.valueOf(ChunkSplitter.VERSION).equals(f.getChunkerVersion())) {
             log.info("filing {} already indexed, skip duplicate message", f.getId());
             return;
         }
@@ -99,7 +100,7 @@ public class FilingIndexer {
         es.deleteByQuery(d -> d.index(alias).query(q -> q.bool(b -> b
                 .filter(ff -> ff.term(t -> t.field("accession_no").value(f.getAccessionNo())))
                 .filter(ff -> ff.range(r -> r.number(num -> num.field("chunk_no").gte((double) n)))))));
-        filingMapper.markIndexed(f.getId(), n, embedding.modelName(), LocalDateTime.now(clock));
+        filingMapper.markIndexed(f.getId(), n, embedding.modelName(), ChunkSplitter.VERSION, LocalDateTime.now(clock));
         log.info("filing {} {} {} indexed: {} chunks, {} chars in {} ms", f.getId(), f.getSymbol(), f.getForm(), n,
                 f.getCharCount(), System.currentTimeMillis() - t0);
     }

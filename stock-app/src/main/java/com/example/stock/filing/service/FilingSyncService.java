@@ -237,6 +237,21 @@ public class FilingSyncService {
         }
     }
 
+    /**
+     * 重建所有过时的索引（换了向量模型或切块规则）。逐篇改回 FETCHED 再发消息，发送失败的由补偿任务补发。
+     * 返回需要重建的公告数
+     */
+    public int reindexOutdated(String symbol, String model) {
+        List<Long> ids = filingMapper.selectOutdated(model, ChunkSplitter.VERSION,
+                symbol == null ? null : symbol.toUpperCase());
+        for (Long id : ids) {
+            filingMapper.markFetched(id);
+            sendIndexMessage(id, true, "outdated-" + id);
+        }
+        log.info("reindex outdated filings (symbol={}): {}", symbol, ids.size());
+        return ids.size();
+    }
+
     private List<String> resolveSymbols(List<String> symbols) {
         List<String> pool = props.pool().stream().map(StockProperties.PoolItem::symbol).toList();
         if (symbols == null || symbols.isEmpty()) {

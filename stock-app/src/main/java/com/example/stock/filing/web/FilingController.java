@@ -9,6 +9,7 @@ import com.example.stock.common.PageResult;
 import com.example.stock.config.StockProperties;
 import com.example.stock.filing.entity.SecFiling;
 import com.example.stock.filing.mapper.SecFilingMapper;
+import com.example.stock.filing.rag.EmbeddingService;
 import com.example.stock.filing.rag.RagService;
 import com.example.stock.filing.search.FilingSearchService;
 import com.example.stock.filing.search.SearchFilter;
@@ -57,6 +58,7 @@ public class FilingController {
     private final SecIndexManager indexManager;
     private final StockProperties props;
     private final IndexerGate indexerGate;
+    private final EmbeddingService embedding;
 
     /** 公告列表（MySQL），按提交日期倒序 */
     @GetMapping
@@ -148,6 +150,12 @@ public class FilingController {
     public ApiResponse<String> reindex(@PathVariable long id) {
         syncService.reindex(id);
         return ApiResponse.ok("queued");
+    }
+
+    /** 重建过时的索引（换了向量模型或切块规则），例：POST /api/filings/reindex-outdated?symbol=JPM */
+    @PostMapping("/reindex-outdated")
+    public ApiResponse<Integer> reindexOutdated(@RequestParam(required = false) String symbol) {
+        return ApiResponse.ok(syncService.reindexOutdated(symbol, embedding.modelName()));
     }
 
     /** 立即执行一次补偿扫描（平时由 XXL-JOB 任务执行） */

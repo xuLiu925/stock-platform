@@ -91,6 +91,62 @@ class RagUnitTest {
                 .containsExactlyElementsOf(java.util.stream.IntStream.range(0, chunks.size()).boxed().toList());
     }
 
+    @Test
+    void bigTableChunksRepeatCaptionAndHeader() {
+        // 摩根大通 10-Q 的结构：分部标题 → 说明 → 表格标题 → 两行表头 → 分组标签（没有 |）和数据行
+        StringBuilder t = new StringBuilder("""
+                The following sections provide a comparative discussion of the Firm's results by business segments.
+                CONSUMER & COMMUNITY BANKING
+                Refer to pages 65-68 of the 2025 Form 10-K for a discussion of the business profile of CCB.
+                Selected income statement data
+                Three months ended September 30, | Nine months ended September 30,
+                (in millions, except ratios) | 2026 | 2025 | Change | 2026 | 2025 | Change
+                Revenue
+                """);
+        for (int i = 0; i < 30; i++) {
+            t.append("Fee line ").append(i).append(" | 1,036 | 969 | 7 | 2,954 | 2,696 | 10\n");
+        }
+        t.append("Net interest income | 15,819 | 14,856 | 6 | 45,649 | 43,393 | 5\n");
+        t.append("Noninterest expense\n");
+        for (int i = 0; i < 30; i++) {
+            t.append("Expense line ").append(i).append(" | 4,715 | 4,357 | 8 | 14,019 | 12,992 | 8\n");
+        }
+        t.append("Net income was higher, driven by higher revenue.\n");
+
+        List<ChunkSplitter.Chunk> chunks = new ChunkSplitter(1200, 150).split(List.of(new SecDtos.Section("Cover", t.toString())));
+        List<ChunkSplitter.Chunk> table = chunks.stream().filter(c -> c.text().contains("| 2,954 |") || c.text().contains("| 14,019 |")
+                || c.text().contains("15,819")).toList();
+        assertThat(table).hasSizeGreaterThanOrEqualTo(3);
+        assertThat(chunks).allSatisfy(c -> assertThat(c.text().length()).isLessThanOrEqualTo(1200));
+        assertThat(table).allSatisfy(c -> assertThat(c.text())
+                .contains("CONSUMER & COMMUNITY BANKING", "Selected income statement data",
+                        "(in millions, except ratios) | 2026 | 2025"));
+        ChunkSplitter.Chunk nii = table.stream().filter(c -> c.text().contains("Net interest income | 15,819")).findFirst().orElseThrow();
+        assertThat(nii.text()).startsWith("CONSUMER & COMMUNITY BANKING");
+        // 分组标签留在表格里，数据行一行不丢
+        assertThat(String.join("\n", table.stream().map(ChunkSplitter.Chunk::text).toList()))
+                .contains("Revenue", "Noninterest expense", "Fee line 29 |", "Expense line 0 |", "Expense line 29 |");
+        assertThat(chunks.get(chunks.size() - 1).text()).contains("Net income was higher");
+    }
+
+    @Test
+    void smallTableStaysWithText() {
+        String text = "Products and services net sales were as follows.\n"
+                + "(in millions) | 2026 | 2025\nProducts | 307,003 | 294,866\nServices | 109,158 | 96,169\n"
+                + "Services grew 13% driven by advertising.";
+        List<ChunkSplitter.Chunk> chunks = new ChunkSplitter(1200, 150).split(List.of(new SecDtos.Section("Item 7", text)));
+        assertThat(chunks).hasSize(1);
+        assertThat(chunks.get(0).text()).isEqualTo(text);
+    }
+
+    @Test
+    void headerRowDetection() {
+        assertThat(ChunkSplitter.isHeaderRow("(in millions, except ratios) | 2026 | 2025 | Change")).isTrue();
+        assertThat(ChunkSplitter.isHeaderRow("Three months ended September 30, | Nine months ended September 30,")).isTrue();
+        assertThat(ChunkSplitter.isHeaderRow("Net interest income | 15,819 | 14,856 | 6")).isFalse();
+        assertThat(ChunkSplitter.isHeaderRow("Revenue")).isFalse();
+    }
+
     private static Hit<ChunkDoc> hit(String id) {
         return hit(id, "t " + id);
     }
