@@ -85,7 +85,7 @@ services:
         --xxl.job.logretentiondays=14
 
   # ---- RocketMQ（第 3 阶段：异步回测）----
-  # 镜像以 uid 3000（rocketmq）运行，而宿主机上挂载的目录属于 jgsupply：
+  # 镜像以 uid 3000（rocketmq）运行，而宿主机上挂载的目录属于部署用户：
   # 先用一次性容器以 root 身份把数据目录交给 uid 3000，再启动 NameServer 和 Broker
   rocketmq-init:
     image: apache/rocketmq:5.5.0

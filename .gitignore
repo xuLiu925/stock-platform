@@ -1,6 +1,8 @@
 # 密钥和本地配置
 .env
 application-local.yml
+CLAUDE.local.md
+scripts/.r730_host
 
 # 构建产物
 target/
