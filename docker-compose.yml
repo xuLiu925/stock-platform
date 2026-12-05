@@ -1,0 +1,40 @@
+# 部署在 R730 的 /data/stock-platform/，Spring Boot 在本地通过 SSH 隧道连接。
+# 端口一律绑定 127.0.0.1：Docker 发布的端口会绕过 ufw，写成 "23306:3306" 就等于暴露到所有网卡。
+name: stock-platform
+
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 .env 中设置}
+      MYSQL_DATABASE: stock
+      MYSQL_USER: stock
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请在 .env 中设置}
+      TZ: UTC
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+00:00
+      - --innodb-buffer-pool-size=2G
+      - --slow-query-log=ON
+      - --long-query-time=0.5
+      - --slow-query-log-file=/var/lib/mysql/slow.log
+    ports:
+      - "127.0.0.1:23306:3306"
+    volumes:
+      - ./mysql/data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  collector:
+    build: ./collector-py
+    restart: unless-stopped
+    environment:
+      COLLECTOR_MIN_INTERVAL_SECONDS: ${COLLECTOR_MIN_INTERVAL_SECONDS:-1.0}
+      TZ: UTC
+    ports:
+      - "127.0.0.1:23800:8000"

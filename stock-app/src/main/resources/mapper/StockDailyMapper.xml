@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.stock.market.mapper.StockDailyMapper">
+
+    <!--
+      多行 VALUES + ON DUPLICATE KEY UPDATE：一条 SQL 写一批，冲突的行就地更新。
+      用 "AS new" 行别名而不是 VALUES(col)：VALUES() 写法在 MySQL 8.0.20 起已废弃。
+    -->
+    <insert id="upsertBatch">
+        INSERT INTO stock_daily (stock_id, trade_date, open_price, high_price, low_price, close_price, volume, source)
+        VALUES
+        <foreach collection="list" item="d" separator=",">
+            (#{d.stockId}, #{d.tradeDate}, #{d.openPrice}, #{d.highPrice}, #{d.lowPrice}, #{d.closePrice},
+             #{d.volume}, #{d.source})
+        </foreach>
+        AS new
+        ON DUPLICATE KEY UPDATE
+            open_price = new.open_price, high_price = new.high_price, low_price = new.low_price,
+            close_price = new.close_price, volume = new.volume, source = new.source
+    </insert>
+
+    <select id="selectLatestTradeDate" resultType="java.time.LocalDate">
+        SELECT MAX(trade_date) FROM stock_daily WHERE stock_id = #{stockId}
+    </select>
+
+    <select id="countRange" resultType="long">
+        SELECT COUNT(*) FROM stock_daily
+        WHERE stock_id = #{stockId} AND trade_date BETWEEN #{start} AND #{end}
+    </select>
+
+    <!--
+      LAG 取前一交易日收盘价。窗口函数在 WHERE 之后计算，所以内层多取 10 天，
+      保证区间第一天也有前收盘价（美股最长连续休市 4 个交易日，10 个自然日足够）。
+      拆股当天前收盘价要除以拆股比例，否则 AAPL 2020-08-31 会显示 "跌 74%"。
+    -->
+    <select id="selectRange" resultType="com.example.stock.market.entity.DailyRow">
+        SELECT t.trade_date, t.open_price, t.high_price, t.low_price, t.close_price, t.volume, t.source,
+               t.prev_close, ca.value AS split_ratio
+        FROM (
+            SELECT trade_date, open_price, high_price, low_price, close_price, volume, source,
+                   LAG(close_price) OVER (ORDER BY trade_date) AS prev_close
+            FROM stock_daily
+            WHERE stock_id = #{stockId}
+              AND trade_date BETWEEN DATE_SUB(#{start}, INTERVAL 10 DAY) AND #{end}
+        ) t
+        LEFT JOIN corporate_action ca
+               ON ca.stock_id = #{stockId} AND ca.action_date = t.trade_date AND ca.action_type = 'SPLIT'
+        WHERE t.trade_date &gt;= #{start}
+        ORDER BY t.trade_date DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+</mapper>

@@ -1,0 +1,81 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: stock-app
+  # 本地密码放在 stock-app/application-local.yml（不进 Git），也可以用环境变量 DB_PASSWORD
+  config:
+    import: optional:file:./application-local.yml
+  datasource:
+    # MySQL 在 R730 上，本地先开 SSH 隧道：ssh -N -L 23306:127.0.0.1:23306 -L 23800:127.0.0.1:23800 jgsupply@100.72.3.82
+    # 隧道本身已加密，所以这里 useSSL=false
+    url: jdbc:mysql://127.0.0.1:23306/stock?characterEncoding=utf8&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&useSSL=false&allowPublicKeyRetrieval=true
+    username: stock
+    password: ${DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: 10
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jackson:
+    time-zone: UTC
+
+mybatis-plus:
+  mapper-locations: classpath*:/mapper/**/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+    db-config:
+      id-type: auto
+
+stock:
+  collector:
+    base-url: http://127.0.0.1:23800
+    primary-source: yahoo
+    fallback-source: sina
+    connect-timeout: 5s
+    read-timeout: 60s
+    # Java 端对采集服务的最小请求间隔；Python 端还有一层全局限流
+    min-interval: 1s
+    max-attempts: 3
+    backoff-base: 2s
+    rate-limited-backoff: 30s
+  collect:
+    default-start: 2015-01-01
+    batch-size: 500
+    executor:
+      core-size: 4
+      max-size: 4
+      queue-capacity: 200
+    schedule:
+      # 默认关闭：本地应用不常驻。第 2 阶段改用 XXL-JOB
+      enabled: false
+      cron: "0 30 22 * * MON-FRI"   # 美东时间，Yahoo 当日数据约 21:15 才出现
+  # 股票池：故意包含 INTC、DIS、PFE 这类近年表现差的股票，避免只挑赢家造成幸存者偏差
+  pool:
+    - { symbol: AAPL,  name: "Apple Inc.",                    exchange: NASDAQ }
+    - { symbol: MSFT,  name: "Microsoft Corp.",               exchange: NASDAQ }
+    - { symbol: NVDA,  name: "NVIDIA Corp.",                  exchange: NASDAQ }
+    - { symbol: GOOGL, name: "Alphabet Inc. Class A",         exchange: NASDAQ }
+    - { symbol: AMZN,  name: "Amazon.com Inc.",               exchange: NASDAQ }
+    - { symbol: META,  name: "Meta Platforms Inc.",           exchange: NASDAQ }
+    - { symbol: TSLA,  name: "Tesla Inc.",                    exchange: NASDAQ }
+    - { symbol: BRK.B, name: "Berkshire Hathaway Inc. Class B", exchange: NYSE }
+    - { symbol: JPM,   name: "JPMorgan Chase & Co.",          exchange: NYSE }
+    - { symbol: V,     name: "Visa Inc.",                     exchange: NYSE }
+    - { symbol: JNJ,   name: "Johnson & Johnson",             exchange: NYSE }
+    - { symbol: WMT,   name: "Walmart Inc.",                  exchange: NASDAQ }
+    - { symbol: XOM,   name: "Exxon Mobil Corp.",             exchange: NYSE }
+    - { symbol: KO,    name: "Coca-Cola Co.",                 exchange: NYSE }
+    - { symbol: PG,    name: "Procter & Gamble Co.",          exchange: NYSE }
+    - { symbol: NFLX,  name: "Netflix Inc.",                  exchange: NASDAQ }
+    - { symbol: AMD,   name: "Advanced Micro Devices Inc.",   exchange: NASDAQ }
+    - { symbol: INTC,  name: "Intel Corp.",                   exchange: NASDAQ }
+    - { symbol: DIS,   name: "Walt Disney Co.",               exchange: NYSE }
+    - { symbol: PFE,   name: "Pfizer Inc.",                   exchange: NYSE }
+
+logging:
+  level:
+    com.example.stock: info

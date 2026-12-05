@@ -1,0 +1,20 @@
+# 密钥和本地配置
+.env
+application-local.yml
+
+# 构建产物
+target/
+*.class
+__pycache__/
+*.pyc
+.venv/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# 运行时数据（服务器上的 MySQL 数据目录、备份）
+mysql/
+backups/
+logs/

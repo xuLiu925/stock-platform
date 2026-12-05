@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.stock.market.mapper.CorporateActionMapper">
+
+    <insert id="upsertBatch">
+        INSERT INTO corporate_action (stock_id, action_date, action_type, value, source)
+        VALUES
+        <foreach collection="list" item="a" separator=",">
+            (#{a.stockId}, #{a.actionDate}, #{a.actionType}, #{a.value}, #{a.source})
+        </foreach>
+        AS new
+        ON DUPLICATE KEY UPDATE value = new.value, source = new.source
+    </insert>
+</mapper>

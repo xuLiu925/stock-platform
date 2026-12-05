@@ -1,0 +1,5 @@
+# 锁死版本：AKShare / yfinance 接口经常随上游网站变化（AKShare 1.20.46 就把美股函数改了名）
+fastapi==0.165.1
+uvicorn==0.55.0
+yfinance==1.8.0
+akshare==1.20.74
