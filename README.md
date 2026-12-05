@@ -1,12 +1,13 @@
 # 美股行情分析与策略回测平台
 
-个人练习项目：Java 17 + Spring Boot 3.5 + MyBatis-Plus + MySQL 8 + Redis 7 + XXL-JOB + RocketMQ 5，加一个 Python 采集小服务。
+个人练习项目：Java 17 + Spring Boot 3.5 + MyBatis-Plus + MySQL 8 + Redis 7 + XXL-JOB + RocketMQ 5 + Elasticsearch 8 + LangChain4j，加一个 Python 采集小服务。
 
 - **阶段 1**：20 只美股的历史回补和每日更新、日线查询、慢查询优化实验
 - **阶段 2**：Redis 缓存（穿透/击穿/雪崩、版本号失效、降级）、涨跌排行（ZSet）、自选股（缓存一致性）、Redisson 分布式锁、XXL-JOB 调度
 - **阶段 3**：RocketMQ 异步回测（事务消息、消费幂等、重试和死信）、策略模式、多线程回测引擎
+- **阶段 4**：SEC 公告（10-K / 10-Q / 8-K）入库和异步索引、Elasticsearch 关键词搜索、混合检索 + 本地大模型的带出处问答（RAG）
 
-面试问答：[阶段 1](docs/interview/phase1.md)、[阶段 2](docs/interview/phase2.md)、[阶段 3](docs/interview/phase3.md)
+面试问答：[阶段 1](docs/interview/phase1.md)、[阶段 2](docs/interview/phase2.md)、[阶段 3](docs/interview/phase3.md)、[阶段 4](docs/interview/phase4.md)
 
 > 不接实盘、不做自动下单。数据来自免费的非官方接口，仅供学习；回测结果不代表能赚钱。
 
@@ -20,9 +21,13 @@
 │  查询/排行/自选股    │                 │ collector (FastAPI) 127.0.0.1:23800       │
 │  回测：事务生产者    │                 │ RocketMQ NameServer 127.0.0.1:23876       │
 │        消费者+线程池 │                 │ RocketMQ Broker     127.0.0.1:23911/23909 │
-│  XXL-JOB 执行器 :9999│ ◀────────────── │ RocketMQ 控制台     127.0.0.1:23881       │
+│  公告：同步、索引消费│                 │ RocketMQ 控制台     127.0.0.1:23881       │
+│        搜索、RAG 问答│                 │ Elasticsearch 8     127.0.0.1:23920       │
+│  XXL-JOB 执行器 :9999│ ◀────────────── │ Kibana              127.0.0.1:23561       │
 └──────────────────────┘  SSH -R 反向    │ xxl-job-admin       127.0.0.1:28080       │
                          29999 → 9999    │   （主机网络，经 127.0.0.1:29999 回调执行器）│
+                                         │ Ollama（共用，非本项目部署）127.0.0.1:11434│
+                                         │   本地经 23434 访问                       │
                                          └──────────────────────────────────────────┘
 ```
 
@@ -37,10 +42,10 @@
    ```
 2. **本地开 SSH 隧道**（保持窗口开着）：
    ```powershell
-   ssh -N -L 23306:127.0.0.1:23306 -L 23800:127.0.0.1:23800 -L 26379:127.0.0.1:26379 -L 28080:127.0.0.1:28080 -L 23876:127.0.0.1:23876 -L 23911:127.0.0.1:23911 -L 23909:127.0.0.1:23909 -L 23881:127.0.0.1:23881 -R 127.0.0.1:29999:127.0.0.1:9999 jgsupply@100.72.3.82
+   ssh -N -L 23306:127.0.0.1:23306 -L 23800:127.0.0.1:23800 -L 26379:127.0.0.1:26379 -L 28080:127.0.0.1:28080 -L 23876:127.0.0.1:23876 -L 23911:127.0.0.1:23911 -L 23909:127.0.0.1:23909 -L 23881:127.0.0.1:23881 -L 23920:127.0.0.1:23920 -L 23561:127.0.0.1:23561 -L 23434:127.0.0.1:11434 -R 127.0.0.1:29999:127.0.0.1:9999 jgsupply@100.72.3.82
    ```
-   `-R` 让服务器上的调度中心能回调本地的 XXL-JOB 执行器。管理界面：XXL-JOB <http://127.0.0.1:28080>，RocketMQ 控制台 <http://127.0.0.1:23881>（账号 admin，密码是 `.env` 的 `ROCKETMQ_DASHBOARD_PASSWORD`）。
-3. **本地配置密钥**：把 `stock-app/application-local.example.yml` 复制成 `application-local.yml`，填入 `.env` 里的 `MYSQL_PASSWORD`、`REDIS_PASSWORD`、`XXL_JOB_ACCESS_TOKEN`（该文件不进 Git）。
+   `-R` 让服务器上的调度中心能回调本地的 XXL-JOB 执行器。管理界面：XXL-JOB <http://127.0.0.1:28080>，RocketMQ 控制台 <http://127.0.0.1:23881>（账号 admin，密码是 `.env` 的 `ROCKETMQ_DASHBOARD_PASSWORD`），Kibana <http://127.0.0.1:23561>（账号 elastic，密码是 `.env` 的 `ELASTIC_PASSWORD`）。
+3. **本地配置密钥**：把 `stock-app/application-local.example.yml` 复制成 `application-local.yml`，填入 `.env` 里的 `MYSQL_PASSWORD`、`REDIS_PASSWORD`、`XXL_JOB_ACCESS_TOKEN`、`ES_APP_PASSWORD`（该文件不进 Git）。抓 SEC 公告需要在 `.env` 里设置 `SEC_USER_AGENT`（名字和联系邮箱，SEC 的要求）。
    首次部署 XXL-JOB 时在服务器上执行 `bash scripts/xxl-job/init_db.sh` 建库；首次部署 RocketMQ 后执行 `bash scripts/rocketmq/create_topics.sh` 建 Topic（Broker 关闭了自动创建）。
 4. **启动应用**（工作目录是 `stock-app/`）：
    ```powershell
@@ -66,6 +71,16 @@
 | GET | `/api/backtests?limit=20`（请求头 `X-User-Id`） | 我最近的回测任务 |
 | GET | `/api/backtests/strategies` | 可用策略和默认参数 |
 
+| GET | `/api/filings?symbol=&form=&status=&page=1&size=20` | 公告列表（MySQL） |
+| GET | `/api/filings/search?q=share repurchase&symbol=AAPL&form=&from=&to=&size=10&cursor=` | 关键词搜索，带高亮；下一页把返回的 `nextCursor` 传回来（search_after） |
+| POST | `/api/filings/ask` | 带出处的问答，body：`{"question":"...","symbol":"AAPL","form":"10-K","from":"2026-01-01","to":null}`，只有 question 必填 |
+| POST | `/api/filings/ask/stream` | 同上，SSE 流式：`sources` → `token`（多次）→ `done` 或 `error` |
+| POST | `/api/filings/sync?symbols=AAPL,MSFT&since=2025-12-01` | 抓取公告（异步，202）；平时由 XXL-JOB 任务 `filingSyncJob` 执行 |
+| POST | `/api/filings/{id}/reindex`、`/api/filings/resend-stale` | 重建一篇公告的索引；立即执行一次补偿扫描 |
+| GET | `/api/filings/index` | 别名指向的索引、各状态的公告数 |
+| POST | `/api/filings/indexer/pause`、`/api/filings/indexer/resume` | 暂停 / 恢复索引消费 |
+| POST | `/api/filings/index/rebuild?version=2` | 停写 → 按新 mapping 重建 → 切换别名 |
+
 `X-User-Id` 是临时的用户标识（还没有登录系统），第 5 阶段由网关鉴权后注入。
 
 ```bash
@@ -86,7 +101,7 @@ curl -X POST localhost:8080/api/backtests -H "X-User-Id: 1" -H "Content-Type: ap
 ```
 可选字段：`initialCash`（默认 100000）、`feeRate`、`slippageRate`（默认都是 0.0005）。策略：`ma_cross`（双均线）、`bollinger`（布林带均值回归）、`buy_hold`（买入持有）。
 
-错误码：`40000` 参数错误、`40400` 股票不存在、`40402` 回测任务不存在、`40900` 已有采集批次在执行、`40901` 自选股已满、`50000` 内部错误、`50300` 依赖不可用（Redis 不可用导致无法获取采集锁，或 RocketMQ 不可用导致无法提交回测）。
+错误码：`40000` 参数错误、`40400` 股票不存在、`40402` 回测任务不存在、`40900` 已有采集批次在执行、`40901` 自选股已满、`40403` 公告不存在、`40902` 公告同步进行中、`40903` 等待正在索引的公告超时（重建索引）、`42900` 问答繁忙（同一时间只处理 1 个）、`50000` 内部错误、`50300` 依赖不可用（Redis 不可用导致无法获取采集锁，或 RocketMQ 不可用导致无法提交回测，或 Elasticsearch 不可用）。
 
 ## 表设计
 
@@ -234,12 +249,44 @@ POST /api/backtests ──▶ 发半消息 ──▶ 本地事务：插入任务
 1. **Broker 直接内存配小**：曾把 `MaxDirectMemorySize` 设为 256 MB，并发提交 40 个任务时 11 次事务提交请求报 `OutOfDirectMemoryError`（Netty 按 40 个 CPU 线程建内存池），之后的回查也失败，任务一直 PENDING。恢复默认 1 GB 后，Broker 重启 47 s 内回查把 11 条消息全部提交。
 2. **新启动的生产者收不到回查**：生产者只给发过消息的 Topic 所在 Broker 发心跳，重启后还没发消息时 Broker 回查报 `channel is null`。启动时主动拉路由、发心跳（`ProducerWarmup`）后解决。
 
+## 阶段 4：Elasticsearch 公告搜索与 RAG 问答
+
+```
+filingSyncJob / POST /api/filings/sync
+  └─ 采集服务从 SEC EDGAR 取公告列表和正文（HTML → 按章节切好的纯文本）
+       └─ 事务内写 sec_filing(FETCHED) + sec_filing_content ──提交后──▶ filing-index 消息
+            └─ 消费者 2 线程：切块 → bge-m3 向量化 → bulk 写 ES（别名 sec_chunks）→ 标记 INDEXED
+                 └─ 重投 3 次失败进 %DLQ%filing-indexer → 标记 FAILED；补偿任务重发 FETCHED 太久的
+问答：问题向量化 → BM25 + kNN 两路检索 → RRF 融合、去重取前 5 → qwen 按 [编号] 引用作答 → 校验引用
+```
+
+- **一致性**：MySQL 是权威数据，ES 是派生数据，可以从 MySQL 重建；用状态字段 + 补偿扫描保证消息最终发出，消费端按 `公告编号#块序号` 覆盖写，幂等。
+- **索引**：english 分析器、1024 维 dense_vector、`dynamic: strict`；业务只认别名，改 mapping 时停写、reindex、原子切换别名。
+- **问答**：中文问题靠多语言向量检索找到英文原文；只给 5 段资料，回答里不存在的引用编号会被删掉并给出警告；向量模型不可用时退回关键词检索（熔断 30 秒），大模型不可用时只返回原文段落。
+- **模型**：R730 上共用的 Ollama（CPU 推理，无显卡）。bge-m3 和 qwen3.6:35b 的派生模型 `stock-bge-m3`、`stock-qwen` 把线程数限定在一个 NUMA 节点内，详见面试问答第 6 节。
+
+### 实测（2026-12-05）
+
+**测试条件**：应用在本地（i9-12900H，16 GB，`-Xmx512m`），ES 8.19.26（单节点，堆 2 GB）和 Ollama 在 R730（Xeon E5-2650 v3 两路，无显卡），经 SSH 隧道访问；测问答和搜索时暂停了索引消费。脚本 [`scripts/bench/rag_bench.py`](scripts/bench/rag_bench.py)。
+
+| 测试 | 结果 |
+|---|---|
+| 全量索引 | 337 篇公告、25871 块、373 MB；向量化约 1.8 块/秒（2 线程），0 失败 |
+| 关键词搜索，10 并发 / 20 并发 | 241 / 288 QPS，p99 77 / 120 ms，0 错误（ES 内部约 16 ms） |
+| 重建索引 + 切换别名（同时 10 并发压测搜索） | 2605 个文档 5.6 s，8000 个请求 0 错误 |
+| 问答，一次性返回 | 7 个问题总耗时 31~72 s，中位数 47.7 s；检索约 0.1 s，其余是大模型 |
+| 问答，流式 | 资料 0.1 s 返回；新问题第一个字约 33 s（读提示词） |
+
+人工核对发现 1 个错误答案（摩根大通把分部数字当成公司数字，切块丢了表头），详见面试问答第 6 节。
+
+故障演练（ES 宕机、向量模型和大模型不可用、错误引用、切换别名、重复同步）的过程和结果见 [面试问答第 7 节](docs/interview/phase4.md#7-故障演练)。
+
 ## 目录
 
 ```
-docker-compose.yml        MySQL + Redis + XXL-JOB 调度中心 + RocketMQ + 采集服务（部署在 R730）
+docker-compose.yml        MySQL + Redis + XXL-JOB 调度中心 + RocketMQ + ES + Kibana + 采集服务（部署在 R730）
 rocketmq-conf/            Broker 配置
-collector-py/             Python 采集服务（FastAPI + yfinance + AKShare）
+collector-py/             Python 采集服务（FastAPI + yfinance + AKShare；sec.py 抓 SEC 公告）
 stock-app/                Spring Boot 应用
   datasource/             MarketDataSource 接口、HTTP 实现、主备切换、限流
   collect/                采集调度、写库、分布式锁
@@ -251,11 +298,16 @@ stock-app/                Spring Boot 应用
   backtest/engine/        回测引擎（纯计算，不依赖 Spring）：K 线、防未来数据的价格序列、指标、组合合并
   backtest/strategy/      策略（双均线、布林带、买入持有、故障演练用策略）和注册表
   backtest/service/       提交（事务消息）、本地事务和回查、消费、死信、执行和生产者预热
+  filing/client/          采集服务的 SEC 接口
+  filing/service/         公告同步、切块、索引消费（暂停开关）、死信
+  filing/search/          ES 索引管理（别名、重建）、关键词搜索
+  filing/rag/             向量化（熔断）、混合检索（RRF）、问答、引用校验
+  resources/es/           索引 mapping（v1、v2）
   resources/db/migration  Flyway 建表脚本
 scripts/deploy_r730.sh    同步到 R730（不覆盖 .env 和数据目录）
 scripts/xxl-job/          XXL-JOB 建库脚本（官方 3.5.0 表结构 + 本项目的执行器和任务）
-scripts/rocketmq/         创建 Topic（回测 Topic、可读的死信 Topic）
-scripts/bench/            慢查询实验、接口压测、回测压测
+scripts/rocketmq/         创建 Topic（回测、公告索引，以及可读的死信 Topic）
+scripts/bench/            慢查询实验、接口压测、回测压测、搜索和问答压测（rag_bench.py）
 ```
 
 ## 已知限制 / 后续
@@ -268,6 +320,12 @@ scripts/bench/            慢查询实验、接口压测、回测压测
 - XXL-JOB 失败告警还没配邮件。
 - RocketMQ 单 NameServer、单 Broker，没有开 ACL（只监听 127.0.0.1）；异步刷盘，断电可能丢最近的消息，没有“超时未完成任务”的补偿扫描。
 - 回测只做多、日线级别，不考虑停牌和涨跌停，没有仓位管理和再平衡。
+- ES 单节点、无副本、没有快照；HTTP 没开 TLS（只监听 127.0.0.1）。只抓最近一年的公告，8-K 只取前两个 EX-99 附件。
+- 问答是纯 CPU 推理，一次几十秒，同一时间只处理 1 个；没有重排序、没有多轮对话，检索效果没有系统评测。
+- 问题里夹带的指令会污染检索（见面试问答第 4 节），还没有做查询改写。
+- 索引和问答在同一台机器上抢 CPU：问答实测、重建索引前先暂停索引消费。
+- RocketMQ 5.5.0 的 `TransactionalOpBatchService` 在事务消息之后会空转占满一个核（上游已在开发分支修复），记录为已知问题，见面试问答第 8 节。
+- 应用日志的时间按本机时区显示；业务代码、JDBC、JSON 都用 UTC。
 - RocketMQ 镜像的日志时间写死东八区（logback 配置），与其他服务的 UTC 日志对照时要换算。
 - 备份：`scripts/backup_mysql.sh`（mysqldump，保留 7 天，已在 R730 上试跑成功）；需在 R730 的 crontab 中加入每日任务（见下方“需要手动完成”）。备份与 `/data` 系统备份同在一台机器上，不算异地，但数据可重新采集。
 
