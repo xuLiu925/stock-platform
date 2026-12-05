@@ -167,7 +167,8 @@ services:
       - -c
       - >-
         test -n "$$DASHBOARD_PASSWORD" || { echo "请在 .env 中设置 ROCKETMQ_DASHBOARD_PASSWORD"; exit 1; };
-        printf 'admin=%s,1\n' "$$DASHBOARD_PASSWORD" > /data/users.properties &&
+        umask 077 && printf 'admin=%s,1\n' "$$DASHBOARD_PASSWORD" > /data/users.properties &&
+        chmod 600 /data/users.properties &&
         exec java $$JAVA_OPTS -Dspring.security.user.password="$$DASHBOARD_PASSWORD" -jar /rocketmq-dashboard.jar
     volumes:
       - ./rocketmq/dashboard:/data
