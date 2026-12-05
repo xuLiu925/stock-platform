@@ -20,3 +20,4 @@ redis/
 backups/
 logs/
 /rocketmq/
+/elasticsearch/

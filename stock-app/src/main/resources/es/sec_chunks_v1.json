@@ -1,0 +1,61 @@
+{
+  "settings": {
+    "number_of_shards": 1,
+    "number_of_replicas": 0,
+    "refresh_interval": "1s"
+  },
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "chunk_id": {
+        "type": "keyword"
+      },
+      "filing_id": {
+        "type": "long"
+      },
+      "accession_no": {
+        "type": "keyword"
+      },
+      "symbol": {
+        "type": "keyword"
+      },
+      "company": {
+        "type": "keyword"
+      },
+      "form": {
+        "type": "keyword"
+      },
+      "filing_date": {
+        "type": "date",
+        "format": "yyyy-MM-dd"
+      },
+      "report_date": {
+        "type": "date",
+        "format": "yyyy-MM-dd"
+      },
+      "section": {
+        "type": "keyword"
+      },
+      "chunk_no": {
+        "type": "integer"
+      },
+      "url": {
+        "type": "keyword",
+        "index": false
+      },
+      "embed_model": {
+        "type": "keyword"
+      },
+      "text": {
+        "type": "text",
+        "analyzer": "english"
+      },
+      "embedding": {
+        "type": "dense_vector",
+        "dims": 1024,
+        "index": true,
+        "similarity": "cosine"
+      }
+    }
+  }
+}

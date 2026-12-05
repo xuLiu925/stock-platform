@@ -26,6 +26,7 @@
         <redisson.version>4.8.0</redisson.version>
         <xxl-job.version>3.5.0</xxl-job.version>
         <rocketmq-spring.version>2.3.5</rocketmq-spring.version>
+        <langchain4j.version>1.24.1</langchain4j.version>
     </properties>
 
     <dependencies>
@@ -75,6 +76,22 @@
             <groupId>org.apache.rocketmq</groupId>
             <artifactId>rocketmq-spring-boot-starter</artifactId>
             <version>${rocketmq-spring.version}</version>
+        </dependency>
+        <!-- Elasticsearch 官方 Java 客户端（版本由 Spring Boot 管理），连接由 Spring Boot 自动配置 -->
+        <dependency>
+            <groupId>co.elastic.clients</groupId>
+            <artifactId>elasticsearch-java</artifactId>
+        </dependency>
+        <!-- LangChain4j：文本切块、向量模型和大模型的统一接口；模型跑在 R730 的 Ollama -->
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j</artifactId>
+            <version>${langchain4j.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j-ollama</artifactId>
+            <version>${langchain4j.version}</version>
         </dependency>
         <dependency>
             <groupId>org.projectlombok</groupId>

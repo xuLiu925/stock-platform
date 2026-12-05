@@ -3,3 +3,7 @@ fastapi==0.165.1
 uvicorn==0.55.0
 yfinance==1.8.0
 akshare==1.20.74
+# SEC 公告抓取和 HTML 转文本
+requests==2.34.2
+beautifulsoup4==4.15.0
+lxml==6.2.1

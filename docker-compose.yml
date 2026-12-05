@@ -35,6 +35,8 @@ services:
     restart: unless-stopped
     environment:
       COLLECTOR_MIN_INTERVAL_SECONDS: ${COLLECTOR_MIN_INTERVAL_SECONDS:-1.0}
+      # SEC EDGAR 要求的 User-Agent（名字 + 联系邮箱），没配置时公告接口返回 503
+      SEC_USER_AGENT: ${SEC_USER_AGENT:-}
       TZ: UTC
     ports:
       - "127.0.0.1:23800:8000"
@@ -172,3 +174,87 @@ services:
         exec java $$JAVA_OPTS -Dspring.security.user.password="$$DASHBOARD_PASSWORD" -jar /rocketmq-dashboard.jar
     volumes:
       - ./rocketmq/dashboard:/data
+
+  # ---- Elasticsearch + Kibana（第 4 阶段：公告搜索和 RAG）----
+  # 密码变量缺失时不让整个 compose 文件解析失败（否则其他服务也没法操作），由 es-setup 检查并报错。
+  # 单节点、开启账号认证；HTTP 不开 TLS：只监听 127.0.0.1，外部访问走 SSH 隧道（已加密）。
+  # 镜像以 uid 1000 运行，和 RocketMQ 一样先用一次性容器把数据目录交给它
+  es-init:
+    image: elasticsearch:8.19.26
+    user: root
+    entrypoint: ["sh", "-c", "chown -R 1000:0 /usr/share/elasticsearch/data"]
+    volumes:
+      - ./elasticsearch/data:/usr/share/elasticsearch/data
+
+  elasticsearch:
+    image: elasticsearch:8.19.26
+    restart: unless-stopped
+    environment:
+      cluster.name: stock-es
+      node.name: es01
+      discovery.type: single-node
+      xpack.security.enabled: "true"
+      xpack.security.http.ssl.enabled: "false"
+      xpack.security.transport.ssl.enabled: "false"
+      xpack.license.self_generated.type: basic
+      # 不让 ES 自己去外网下载 GeoIP 数据库
+      ingest.geoip.downloader.enabled: "false"
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-}
+      # 堆 2G，其余内存留给操作系统页缓存（Lucene 的段文件靠页缓存加速）
+      ES_JAVA_OPTS: "-Xms2g -Xmx2g"
+      TZ: UTC
+    mem_limit: 4g
+    ports:
+      - "127.0.0.1:23920:9200"
+    volumes:
+      - ./elasticsearch/data:/usr/share/elasticsearch/data
+    depends_on:
+      es-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs -u \"elastic:$$ELASTIC_PASSWORD\" 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+
+  # 一次性初始化：设置 Kibana 内置账号的密码；给应用建只能操作 sec_chunks* 索引的专用账号（最小权限）。
+  # 密码通过标准输入传给 curl，不出现在进程参数里
+  es-setup:
+    image: elasticsearch:8.19.26
+    environment:
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:-}
+      KIBANA_SYSTEM_PASSWORD: ${KIBANA_SYSTEM_PASSWORD:-}
+      ES_APP_PASSWORD: ${ES_APP_PASSWORD:-}
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    entrypoint:
+      - bash
+      - -c
+      - >-
+        set -euo pipefail;
+        for v in ELASTIC_PASSWORD KIBANA_SYSTEM_PASSWORD ES_APP_PASSWORD; do test -n "$${!v}" || { echo "请在 .env 中设置 $$v"; exit 1; }; done;
+        es() { curl -fsS -u "elastic:$$ELASTIC_PASSWORD" -H 'Content-Type: application/json' -X "$$1" "http://elasticsearch:9200$$2" -d @-; echo; };
+        printf '{"password":"%s"}' "$$KIBANA_SYSTEM_PASSWORD" | es POST /_security/user/kibana_system/_password;
+        echo '{"cluster":["monitor"],"indices":[{"names":["sec_chunks*"],"privileges":["all"]}]}' | es PUT /_security/role/stock_app;
+        printf '{"password":"%s","roles":["stock_app"]}' "$$ES_APP_PASSWORD" | es PUT /_security/user/stock_app;
+        echo "es-setup done"
+
+  # Kibana：用 elastic 账号登录；只监听 127.0.0.1:23561，通过 SSH 隧道访问
+  kibana:
+    image: kibana:8.19.26
+    restart: unless-stopped
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      ELASTICSEARCH_USERNAME: kibana_system
+      ELASTICSEARCH_PASSWORD: ${KIBANA_SYSTEM_PASSWORD:-}
+      I18N_LOCALE: zh-CN
+      TELEMETRY_OPTIN: "false"
+      NODE_OPTIONS: "--max-old-space-size=1024"
+      TZ: UTC
+    mem_limit: 1536m
+    ports:
+      - "127.0.0.1:23561:5601"
+    depends_on:
+      es-setup:
+        condition: service_completed_successfully

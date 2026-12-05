@@ -17,4 +17,8 @@ admin updateTopic -c DefaultCluster -t backtest-task -r 4 -w 4 -a +message.type=
 # 不能被订阅；这里提前建好并给读写权限（perm=6），死信消费者才能把任务标记为失败
 admin updateTopic -c DefaultCluster -t %DLQ%backtest-consumer -r 1 -w 1 -p 6
 
-admin topicList | grep -E 'backtest' || true
+# 公告索引（第 4 阶段）：普通消息。一致性靠 MySQL 状态字段 + 补偿扫描，不需要事务消息
+admin updateTopic -c DefaultCluster -t filing-index -r 4 -w 4 -a +message.type=NORMAL
+admin updateTopic -c DefaultCluster -t %DLQ%filing-indexer -r 1 -w 1 -p 6
+
+admin topicList | grep -E 'backtest|filing' || true

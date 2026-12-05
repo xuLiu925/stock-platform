@@ -1,0 +1,116 @@
+{
+  "settings": {
+    "number_of_shards": 1,
+    "number_of_replicas": 0,
+    "refresh_interval": "1s",
+    "analysis": {
+      "filter": {
+        "english_stop": {
+          "type": "stop",
+          "stopwords": "_english_"
+        },
+        "english_stemmer": {
+          "type": "stemmer",
+          "language": "english"
+        },
+        "english_possessive_stemmer": {
+          "type": "stemmer",
+          "language": "possessive_english"
+        },
+        "filing_synonyms": {
+          "type": "synonym_graph",
+          "synonyms": [
+            "buyback, share repurchase, stock repurchase",
+            "revenue, net sales, total net sales",
+            "ai, artificial intelligence",
+            "capex, capital expenditures",
+            "layoff, workforce reduction, headcount reduction"
+          ]
+        }
+      },
+      "analyzer": {
+        "filing_index": {
+          "tokenizer": "standard",
+          "filter": [
+            "english_possessive_stemmer",
+            "lowercase",
+            "english_stop",
+            "english_stemmer"
+          ]
+        },
+        "filing_search": {
+          "tokenizer": "standard",
+          "filter": [
+            "english_possessive_stemmer",
+            "lowercase",
+            "filing_synonyms",
+            "english_stop",
+            "english_stemmer"
+          ]
+        }
+      }
+    }
+  },
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "chunk_id": {
+        "type": "keyword"
+      },
+      "filing_id": {
+        "type": "long"
+      },
+      "accession_no": {
+        "type": "keyword"
+      },
+      "symbol": {
+        "type": "keyword"
+      },
+      "company": {
+        "type": "keyword"
+      },
+      "form": {
+        "type": "keyword"
+      },
+      "filing_date": {
+        "type": "date",
+        "format": "yyyy-MM-dd"
+      },
+      "report_date": {
+        "type": "date",
+        "format": "yyyy-MM-dd"
+      },
+      "section": {
+        "type": "keyword",
+        "fields": {
+          "text": {
+            "type": "text",
+            "analyzer": "filing_index",
+            "search_analyzer": "filing_search"
+          }
+        }
+      },
+      "chunk_no": {
+        "type": "integer"
+      },
+      "url": {
+        "type": "keyword",
+        "index": false
+      },
+      "embed_model": {
+        "type": "keyword"
+      },
+      "text": {
+        "type": "text",
+        "analyzer": "filing_index",
+        "search_analyzer": "filing_search"
+      },
+      "embedding": {
+        "type": "dense_vector",
+        "dims": 1024,
+        "index": true,
+        "similarity": "cosine"
+      }
+    }
+  }
+}

@@ -21,6 +21,8 @@ import yfinance as yf
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel
 
+import sec
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("collector")
 
@@ -160,7 +162,8 @@ SOURCES = {"yahoo": fetch_yahoo, "sina": fetch_sina}
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "yfinance": yf.__version__, "akshare": ak.__version__, "min_interval": MIN_INTERVAL}
+    return {"status": "ok", "yfinance": yf.__version__, "akshare": ak.__version__, "min_interval": MIN_INTERVAL,
+            "sec_configured": sec.configured()}
 
 
 @app.get("/v1/history", response_model=History)
@@ -183,4 +186,46 @@ def history(
         raise HTTPException(e.status, str(e))
     log.info("fetch %s %s %s..%s -> %d bars, %d actions in %.2fs", source, symbol, start, end,
              len(result.bars), len(result.actions), time.monotonic() - t0)
+    return result
+
+
+# ---- SEC EDGAR 公告（第 4 阶段）----
+SYMBOL_PATTERN = r"^[A-Za-z][A-Za-z0-9.\-]{0,15}$"
+SEC_FORMS = {"10-K", "10-Q", "8-K", "10-K/A", "10-Q/A", "8-K/A"}
+
+
+def _sec_call(fn, *args):
+    try:
+        return fn(*args)
+    except sec.SecError as e:
+        log.warning("sec %s%s failed: %s", fn.__name__, args, e)
+        raise HTTPException(e.status, str(e))
+
+
+@app.get("/v1/sec/filings")
+def sec_filings(
+    symbol: str = Query(..., pattern=SYMBOL_PATTERN),
+    since: date = Query(...),
+    forms: str = Query("10-K,10-Q,8-K"),
+):
+    wanted = {f.strip().upper() for f in forms.split(",") if f.strip()}
+    if not wanted <= SEC_FORMS:
+        raise HTTPException(400, f"unsupported forms: {sorted(wanted - SEC_FORMS)}")
+    t0 = time.monotonic()
+    result = _sec_call(sec.list_filings, symbol, wanted, since)
+    log.info("sec filings %s since %s -> %d in %.2fs", symbol, since, len(result["filings"]), time.monotonic() - t0)
+    return result
+
+
+@app.get("/v1/sec/document")
+def sec_document(
+    symbol: str = Query(..., pattern=SYMBOL_PATTERN),
+    accession: str = Query(..., pattern=r"^\d{10}-\d{2}-\d{6}$"),
+    document: str = Query(..., pattern=r"^[A-Za-z0-9._\-]{1,120}$"),
+    form: str = Query(...),
+):
+    t0 = time.monotonic()
+    result = _sec_call(sec.fetch_document, symbol, accession, document, form.upper())
+    log.info("sec document %s %s %s -> %d sections, %d chars in %.2fs", symbol, form, accession,
+             len(result["sections"]), result["charCount"], time.monotonic() - t0)
     return result
