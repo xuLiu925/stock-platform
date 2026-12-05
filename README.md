@@ -1,7 +1,11 @@
 # 美股行情分析与策略回测平台
 
-个人练习项目：Java 17 + Spring Boot 3.5 + MyBatis-Plus + MySQL 8，加一个 Python 采集小服务。
-当前是**第一版（阶段 1）**：20 只美股的历史回补和每日更新、日线查询、慢查询优化实验。
+个人练习项目：Java 17 + Spring Boot 3.5 + MyBatis-Plus + MySQL 8 + Redis 7 + XXL-JOB，加一个 Python 采集小服务。
+
+- **阶段 1**：20 只美股的历史回补和每日更新、日线查询、慢查询优化实验
+- **阶段 2**：Redis 缓存（穿透/击穿/雪崩、版本号失效、降级）、涨跌排行（ZSet）、自选股（缓存一致性）、Redisson 分布式锁、XXL-JOB 调度
+
+面试问答：[阶段 1](docs/interview/phase1.md)、[阶段 2](docs/interview/phase2.md)
 
 > 不接实盘、不做自动下单。数据来自免费的非官方接口，仅供学习；回测结果不代表能赚钱。
 
@@ -9,12 +13,13 @@
 
 ```
 本地电脑                                  R730（/data/stock-platform，docker compose）
-┌──────────────────────┐   SSH 隧道     ┌──────────────────────────────────────────┐
-│ Spring Boot :8080    │ ─────────────▶ │ MySQL 8.0        127.0.0.1:23306          │
-│  采集调度（线程池）  │                │ collector (FastAPI) 127.0.0.1:23800       │
-│  日线查询接口        │                │   ├─ yahoo  (yfinance，主，含拆股/分红)   │
-└──────────────────────┘                │   └─ sina   (AKShare，备用，只有 K 线)    │
-                                        └──────────────────────────────────────────┘
+┌──────────────────────┐  SSH -L 正向    ┌──────────────────────────────────────────┐
+│ Spring Boot :8080    │ ──────────────▶ │ MySQL 8.0           127.0.0.1:23306       │
+│  采集调度（线程池）  │                 │ Redis 7.4           127.0.0.1:26379       │
+│  查询/排行/自选股    │                 │ collector (FastAPI) 127.0.0.1:23800       │
+│  XXL-JOB 执行器 :9999│ ◀────────────── │ xxl-job-admin       127.0.0.1:28080       │
+└──────────────────────┘  SSH -R 反向    │   （主机网络，经 127.0.0.1:29999 回调执行器）│
+                         29999 → 9999    └──────────────────────────────────────────┘
 ```
 
 - 中间件放在服务器上（本地电脑配置有限），端口只绑定 `127.0.0.1`，不对公网开放，本地通过 SSH 隧道访问。
@@ -28,9 +33,11 @@
    ```
 2. **本地开 SSH 隧道**（保持窗口开着）：
    ```powershell
-   ssh -N -L 23306:127.0.0.1:23306 -L 23800:127.0.0.1:23800 jgsupply@100.72.3.82
+   ssh -N -L 23306:127.0.0.1:23306 -L 23800:127.0.0.1:23800 -L 26379:127.0.0.1:26379 -L 28080:127.0.0.1:28080 -R 127.0.0.1:29999:127.0.0.1:9999 jgsupply@100.72.3.82
    ```
-3. **本地配置密码**：把 `stock-app/application-local.example.yml` 复制成 `application-local.yml`，填入 `.env` 里的 `MYSQL_PASSWORD`（该文件不进 Git）。
+   `-R` 让服务器上的调度中心能回调本地的 XXL-JOB 执行器。调度中心管理界面：<http://127.0.0.1:28080>。
+3. **本地配置密钥**：把 `stock-app/application-local.example.yml` 复制成 `application-local.yml`，填入 `.env` 里的 `MYSQL_PASSWORD`、`REDIS_PASSWORD`、`XXL_JOB_ACCESS_TOKEN`（该文件不进 Git）。
+   首次部署 XXL-JOB 时在服务器上执行 `bash scripts/xxl-job/init_db.sh` 建库。
 4. **启动应用**（工作目录是 `stock-app/`）：
    ```powershell
    cd stock-app; mvn spring-boot:run
@@ -45,7 +52,12 @@
 | POST | `/api/collect/daily` | 每日增量：从库里最后一个交易日的下一天开始拉 |
 | GET | `/api/collect/batches/{batchId}` | 查看批次中每只股票的状态、条数、重试次数、错误 |
 | GET | `/api/stocks` | 股票列表 |
-| GET | `/api/stocks/{symbol}/daily?start=&end=&page=1&size=100` | 日线（不复权），倒序分页，默认最近一年，size ≤ 500 |
+| GET | `/api/stocks/{symbol}/daily?start=&end=&page=1&size=100` | 日线（不复权），倒序分页，默认最近一年，size ≤ 500。有 Redis 缓存 |
+| GET | `/api/rank?metric=change\|volume&order=desc\|asc&limit=10&date=` | 涨跌幅 / 成交量排行，默认最近交易日 |
+| GET | `/api/watchlist`（请求头 `X-User-Id`） | 自选股，附最新收盘价和涨跌幅 |
+| POST / DELETE | `/api/watchlist/{symbol}`（请求头 `X-User-Id`） | 添加 / 删除自选股（每人最多 50 只） |
+
+`X-User-Id` 是临时的用户标识（还没有登录系统），第 5 阶段由网关鉴权后注入。
 
 ```bash
 curl "localhost:8080/api/stocks/AAPL/daily?start=2020-08-27&end=2020-09-01"
@@ -59,7 +71,7 @@ curl "localhost:8080/api/stocks/AAPL/daily?start=2020-08-27&end=2020-09-01"
 ```
 2020-08-31 AAPL 一拆四：价格是原始价，涨跌幅按拆股换算前收盘价，显示真实的 +3.39%，而不是“跌 74%”。
 
-错误码：`40000` 参数错误、`40400` 股票不存在、`40900` 已有采集批次在执行、`50000` 内部错误。
+错误码：`40000` 参数错误、`40400` 股票不存在、`40900` 已有采集批次在执行、`40901` 自选股已满、`50000` 内部错误、`50300` Redis 不可用导致无法获取采集锁。
 
 ## 表设计
 
@@ -90,7 +102,7 @@ curl "localhost:8080/api/stocks/AAPL/daily?start=2020-08-27&end=2020-09-01"
 - **限流**：Java 端每 1 秒最多 1 次请求；Python 端还有一层进程内全局限流（单 worker）。
 - **重试**：超时、5xx 指数退避（2s、4s）；被限流（429）退避 30s 起；参数错误不重试。
 - **备用数据源**：`FallbackMarketDataSource`（组合模式）在 Yahoo 失败时切到新浪。
-- **并发控制**：同一时间只允许一个批次（`AtomicBoolean`），重复提交返回 409。
+- **并发控制**：同一时间只允许一个批次。阶段 1 用 `AtomicBoolean`（只管单进程），阶段 2 换成 Redisson 分布式锁 `sp:lock:collect`（看门狗续期），拿不到锁返回 409，Redis 不可用时返回 503（宁可不采也不重复采）。
 - **写入**：每 500 行一条 upsert；不把整只股票包在一个大事务里，因为写入幂等，失败重跑即可。
 - **版本锁死**：AKShare 1.20.46 把美股函数改了名，yfinance 也常随 Yahoo 变化，所以 `requirements.txt` 锁定版本。
 - Stooq 曾计划作为备用源，但它现在要求浏览器做 JavaScript 人机验证，不绕过，已放弃；东方财富从德国访问首次请求即被限流，未采用。
@@ -130,18 +142,58 @@ curl "localhost:8080/api/stocks/AAPL/daily?start=2020-08-27&end=2020-09-01"
 - 同一个错误索引却让 `MAX(trade_date) WHERE stock_id=?` 从 1.1 s 降到 9 ms，因为 MySQL 8.0.13+ 的 skip scan 可以跳过前导列。
 - `AUTO_INCREMENT` 实测会被 upsert 消耗：3 次回补后 `max(id)=59960`，`AUTO_INCREMENT=161893`。主键必须用 BIGINT。
 
+## 阶段 2：Redis 与 XXL-JOB
+
+### 缓存设计
+
+| 场景 | Redis 结构 | 要点 |
+|---|---|---|
+| 日线查询 | String（JSON），键带版本号 `sp:daily:{stockId}:v{n}:...` | Cache-Aside；采集写库后 `INCR` 版本号，旧键自然过期，不用扫描删除 |
+| 股票代码 | Hash `sp:stocks` | 有效代码集合，不存在的代码直接 404，不查库（防穿透） |
+| 涨跌 / 成交量排行 | ZSet `sp:rank:{metric}:{date}` | 采集完成后写临时键，`MULTI` + `RENAME` 原子替换 |
+| 自选股 | Set `sp:watch:{userId}` | 先写 MySQL，再删缓存，500 ms 后延迟双删；空列表存占位值 |
+
+- **击穿**：热点键重建用互斥锁（`SET NX PX` + Lua 校验删除），其余请求短暂等待后读缓存，等不到就直接查库。
+- **雪崩**：TTL 加随机抖动（6 h 再加 0–30 min）。
+- **穿透**：代码白名单 + 空值缓存（60 s）。
+- **降级**：`RedisGuard` 捕获 Redis 异常后 10 s 内直接走数据库；Lettuce 配置断线时立即拒绝命令（不排队）、重连间隔 100 ms–2 s。
+- **调度**：XXL-JOB 调度中心在 R730，执行器在本地应用里（`dailyCollectJob` 周一到周五美东 22:30；`backfillJob` 手动触发，参数为起始日期）。调度中心时区设为 America/New_York，CRON 按美东时间写，夏令时自动处理。
+
+### 实测（2026-12-05）
+
+**测试条件**：客户端和应用都在本地（i9-12900H，16 GB，Win11），Redis / MySQL 在 R730，经 SSH 隧道（RTT p50 12.1 ms）；
+脚本 [`scripts/bench/api_bench.py`](scripts/bench/api_bench.py)，预热 20 次；并发 20 的组各 1000 个请求。“走 MySQL”是停掉 Redis 后由降级逻辑查库。数字包含隧道开销，只能在同一条件下对比。
+
+| 接口 | 并发 | 走 Redis | 走 MySQL（Redis 已停） |
+|---|---|---|---|
+| 日线（AAPL 一年，100 条） | 1 | p50 32.9 ms | p50 45.5 ms |
+| 日线（AAPL 一年，100 条） | 20 | QPS 573 | QPS 416 |
+| 涨跌排行前 10 | 20 | QPS 799，p50 23 ms | QPS 104，p50 187 ms |
+
+| 故障演练 | 结果 |
+|---|---|
+| 热点键失效后 50 个并发请求（3 轮） | 每轮只重建 1 次，0 次等待超时 |
+| 压测中停掉 Redis 再启动 | 停前 / 停机中 / 恢复后 99 / 222 / 226 个请求，**0 错误**，p50 40 / 47 / 43 ms；Redis 恢复后 1.7 s 重连，9.1 s 后重新走缓存（降级窗口） |
+| 修复前同样演练 | Lettuce 断线时命令排队、重连退避最长 30 s，恢复很慢 → 改为拒绝命令 + 短重连间隔 |
+| 杀掉执行器后触发任务 | 调度失败（Connection reset），14 s 后自动重试一次仍失败，记为告警；注册表 90 s 后才剔除失效地址。未配置告警邮件 |
+
 ## 目录
 
 ```
-docker-compose.yml        MySQL + 采集服务（部署在 R730）
+docker-compose.yml        MySQL + Redis + XXL-JOB 调度中心 + 采集服务（部署在 R730）
 collector-py/             Python 采集服务（FastAPI + yfinance + AKShare）
 stock-app/                Spring Boot 应用
   datasource/             MarketDataSource 接口、HTTP 实现、主备切换、限流
-  collect/                采集调度、写库、定时任务（默认关闭，第 2 阶段换 XXL-JOB）
+  collect/                采集调度、写库、分布式锁
   market/                 实体、Mapper、查询服务和接口
+  cache/                  Redis 键、缓存工具（互斥重建、空值）、降级开关
+  rank/                   涨跌 / 成交量排行
+  watchlist/              自选股
+  job/                    XXL-JOB 执行器和任务
   resources/db/migration  Flyway 建表脚本
 scripts/deploy_r730.sh    同步到 R730（不覆盖 .env 和数据目录）
-scripts/bench/            慢查询实验
+scripts/xxl-job/          XXL-JOB 建库脚本（官方 3.5.0 表结构 + 本项目的执行器和任务）
+scripts/bench/            慢查询实验、接口压测
 ```
 
 ## 已知限制 / 后续
@@ -149,11 +201,15 @@ scripts/bench/            慢查询实验
 - 节假日没有维护交易日历：上游返回空即可，代价是节假日的增量任务会带一条“数据只到某天”的说明。
 - 股票池从配置文件移除股票时不会自动停用。
 - 采集服务是单点（见故障演练）。
+- Redis、XXL-JOB 调度中心都是单实例，没有哨兵 / 集群；执行器经 SSH 反向隧道注册，隧道断了调度就失败。
+- 用户标识暂用请求头 `X-User-Id`，没有鉴权（第 5 阶段由网关处理）。
+- XXL-JOB 失败告警还没配邮件。
 - 备份：`scripts/backup_mysql.sh`（mysqldump，保留 7 天，已在 R730 上试跑成功）；需在 R730 的 crontab 中加入每日任务（见下方“需要手动完成”）。备份与 `/data` 系统备份同在一台机器上，不算异地，但数据可重新采集。
 
 ## 需要手动完成
 
-在 R730 上执行 `crontab -e`，加入一行（每天 02:40 UTC 备份）：
+1. **修改 XXL-JOB 调度中心默认密码**：打开 <http://127.0.0.1:28080>，用 `admin` / `123456` 登录后立即修改（右上角“修改密码”）。
+2. 在 R730 上执行 `crontab -e`，加入一行（每天 02:40 UTC 备份）：
 ```
 40 2 * * * /data/stock-platform/scripts/backup_mysql.sh >> /data/stock-platform/backups/backup.log 2>&1
 ```

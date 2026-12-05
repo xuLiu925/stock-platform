@@ -20,7 +20,8 @@ Java 17、Spring Boot 3（3.5.x）、MyBatis-Plus。先做单体应用加一个�
 
 ## 部署
 - 中间件（MySQL，以后的 Redis/RocketMQ/ES/Kafka）和 Python 采集服务跑在 R730（/data/stock-platform，docker compose）。
-- Spring Boot 在本地 IDEA 运行，通过 SSH 隧道连 R730：`ssh -N -L 23306:127.0.0.1:23306 -L 23800:127.0.0.1:23800 jgsupply@100.72.3.82`
+- Spring Boot 在本地 IDEA 运行，通过 SSH 隧道连 R730：`ssh -N -L 23306:127.0.0.1:23306 -L 23800:127.0.0.1:23800 -L 26379:127.0.0.1:26379 -L 28080:127.0.0.1:28080 -R 127.0.0.1:29999:127.0.0.1:9999 jgsupply@100.72.3.82`
+- R730 端口：23306 MySQL、23800 采集服务、26379 Redis、28080 XXL-JOB 调度中心（主机网络）、29999 反向隧道到本地执行器 9999。
 - 端口用 23xxx 段（13xxx 已被 phoebe-dev 占用），只绑定 127.0.0.1。部署遵守 r730 skill 和 /data/README-R730.md 登记表。
 
 ## 阶段
