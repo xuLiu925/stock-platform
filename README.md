@@ -1,11 +1,12 @@
 # 美股行情分析与策略回测平台
 
-个人练习项目：Java 17 + Spring Boot 3.5 + MyBatis-Plus + MySQL 8 + Redis 7 + XXL-JOB，加一个 Python 采集小服务。
+个人练习项目：Java 17 + Spring Boot 3.5 + MyBatis-Plus + MySQL 8 + Redis 7 + XXL-JOB + RocketMQ 5，加一个 Python 采集小服务。
 
 - **阶段 1**：20 只美股的历史回补和每日更新、日线查询、慢查询优化实验
 - **阶段 2**：Redis 缓存（穿透/击穿/雪崩、版本号失效、降级）、涨跌排行（ZSet）、自选股（缓存一致性）、Redisson 分布式锁、XXL-JOB 调度
+- **阶段 3**：RocketMQ 异步回测（事务消息、消费幂等、重试和死信）、策略模式、多线程回测引擎
 
-面试问答：[阶段 1](docs/interview/phase1.md)、[阶段 2](docs/interview/phase2.md)
+面试问答：[阶段 1](docs/interview/phase1.md)、[阶段 2](docs/interview/phase2.md)、[阶段 3](docs/interview/phase3.md)
 
 > 不接实盘、不做自动下单。数据来自免费的非官方接口，仅供学习；回测结果不代表能赚钱。
 
@@ -17,9 +18,12 @@
 │ Spring Boot :8080    │ ──────────────▶ │ MySQL 8.0           127.0.0.1:23306       │
 │  采集调度（线程池）  │                 │ Redis 7.4           127.0.0.1:26379       │
 │  查询/排行/自选股    │                 │ collector (FastAPI) 127.0.0.1:23800       │
-│  XXL-JOB 执行器 :9999│ ◀────────────── │ xxl-job-admin       127.0.0.1:28080       │
-└──────────────────────┘  SSH -R 反向    │   （主机网络，经 127.0.0.1:29999 回调执行器）│
-                         29999 → 9999    └──────────────────────────────────────────┘
+│  回测：事务生产者    │                 │ RocketMQ NameServer 127.0.0.1:23876       │
+│        消费者+线程池 │                 │ RocketMQ Broker     127.0.0.1:23911/23909 │
+│  XXL-JOB 执行器 :9999│ ◀────────────── │ RocketMQ 控制台     127.0.0.1:23881       │
+└──────────────────────┘  SSH -R 反向    │ xxl-job-admin       127.0.0.1:28080       │
+                         29999 → 9999    │   （主机网络，经 127.0.0.1:29999 回调执行器）│
+                                         └──────────────────────────────────────────┘
 ```
 
 - 中间件放在服务器上（本地电脑配置有限），端口只绑定 `127.0.0.1`，不对公网开放，本地通过 SSH 隧道访问。
@@ -33,11 +37,11 @@
    ```
 2. **本地开 SSH 隧道**（保持窗口开着）：
    ```powershell
-   ssh -N -L 23306:127.0.0.1:23306 -L 23800:127.0.0.1:23800 -L 26379:127.0.0.1:26379 -L 28080:127.0.0.1:28080 -R 127.0.0.1:29999:127.0.0.1:9999 jgsupply@100.72.3.82
+   ssh -N -L 23306:127.0.0.1:23306 -L 23800:127.0.0.1:23800 -L 26379:127.0.0.1:26379 -L 28080:127.0.0.1:28080 -L 23876:127.0.0.1:23876 -L 23911:127.0.0.1:23911 -L 23909:127.0.0.1:23909 -L 23881:127.0.0.1:23881 -R 127.0.0.1:29999:127.0.0.1:9999 jgsupply@100.72.3.82
    ```
-   `-R` 让服务器上的调度中心能回调本地的 XXL-JOB 执行器。调度中心管理界面：<http://127.0.0.1:28080>。
+   `-R` 让服务器上的调度中心能回调本地的 XXL-JOB 执行器。管理界面：XXL-JOB <http://127.0.0.1:28080>，RocketMQ 控制台 <http://127.0.0.1:23881>（账号 admin，密码是 `.env` 的 `ROCKETMQ_DASHBOARD_PASSWORD`）。
 3. **本地配置密钥**：把 `stock-app/application-local.example.yml` 复制成 `application-local.yml`，填入 `.env` 里的 `MYSQL_PASSWORD`、`REDIS_PASSWORD`、`XXL_JOB_ACCESS_TOKEN`（该文件不进 Git）。
-   首次部署 XXL-JOB 时在服务器上执行 `bash scripts/xxl-job/init_db.sh` 建库。
+   首次部署 XXL-JOB 时在服务器上执行 `bash scripts/xxl-job/init_db.sh` 建库；首次部署 RocketMQ 后执行 `bash scripts/rocketmq/create_topics.sh` 建 Topic（Broker 关闭了自动创建）。
 4. **启动应用**（工作目录是 `stock-app/`）：
    ```powershell
    cd stock-app; mvn spring-boot:run
@@ -57,6 +61,11 @@
 | GET | `/api/watchlist`（请求头 `X-User-Id`） | 自选股，附最新收盘价和涨跌幅 |
 | POST / DELETE | `/api/watchlist/{symbol}`（请求头 `X-User-Id`） | 添加 / 删除自选股（每人最多 50 只） |
 
+| POST | `/api/backtests`（请求头 `X-User-Id`，可选 `Idempotency-Key`） | 提交回测，立即返回 202 和任务 ID；同一个幂等键重复提交返回 200 和原任务 |
+| GET | `/api/backtests/{id}?curve=false`（请求头 `X-User-Id`） | 任务状态和报告；`curve=true` 附带每日净值曲线 |
+| GET | `/api/backtests?limit=20`（请求头 `X-User-Id`） | 我最近的回测任务 |
+| GET | `/api/backtests/strategies` | 可用策略和默认参数 |
+
 `X-User-Id` 是临时的用户标识（还没有登录系统），第 5 阶段由网关鉴权后注入。
 
 ```bash
@@ -71,7 +80,13 @@ curl "localhost:8080/api/stocks/AAPL/daily?start=2020-08-27&end=2020-09-01"
 ```
 2020-08-31 AAPL 一拆四：价格是原始价，涨跌幅按拆股换算前收盘价，显示真实的 +3.39%，而不是“跌 74%”。
 
-错误码：`40000` 参数错误、`40400` 股票不存在、`40900` 已有采集批次在执行、`40901` 自选股已满、`50000` 内部错误、`50300` Redis 不可用导致无法获取采集锁。
+```bash
+curl -X POST localhost:8080/api/backtests -H "X-User-Id: 1" -H "Content-Type: application/json" \
+  -d '{"strategy":"ma_cross","params":{"short":20,"long":60},"symbols":["AAPL","MSFT"],"start":"2016-01-04","end":"2026-12-04"}'
+```
+可选字段：`initialCash`（默认 100000）、`feeRate`、`slippageRate`（默认都是 0.0005）。策略：`ma_cross`（双均线）、`bollinger`（布林带均值回归）、`buy_hold`（买入持有）。
+
+错误码：`40000` 参数错误、`40400` 股票不存在、`40402` 回测任务不存在、`40900` 已有采集批次在执行、`40901` 自选股已满、`50000` 内部错误、`50300` 依赖不可用（Redis 不可用导致无法获取采集锁，或 RocketMQ 不可用导致无法提交回测）。
 
 ## 表设计
 
@@ -177,10 +192,53 @@ curl "localhost:8080/api/stocks/AAPL/daily?start=2020-08-27&end=2020-09-01"
 | 修复前同样演练 | Lettuce 断线时命令排队、重连退避最长 30 s，恢复很慢 → 改为拒绝命令 + 短重连间隔 |
 | 杀掉执行器后触发任务 | 调度失败（Connection reset），14 s 后自动重试一次仍失败，记为告警；注册表 90 s 后才剔除失效地址。未配置告警邮件 |
 
+## 阶段 3：RocketMQ 异步回测
+
+```
+POST /api/backtests ──▶ 发半消息 ──▶ 本地事务：插入任务(PENDING) ──▶ COMMIT（失败 ROLLBACK；没收到结果时 Broker 回查任务表）
+                                                                        │
+         backtest-task（4 个队列，Tag=submit）◀─────────────────────────┘
+                 │  消费者 4 线程
+                 ▼
+  条件更新领取任务(RUNNING, attempts+1) ──▶ 线程池并行回测每只股票（策略 + 买入持有基准）──▶ 报告和状态同一事务写入（校验 attempts）
+                 │ 抛异常
+                 ▼
+  10s / 30s / 1min 重投，3 次后进入 %DLQ%backtest-consumer ──▶ 死信消费者标记 FAILED
+```
+
+- **一致性**：事务消息保证“任务入库”和“消息投递”同时成功或同时失败；任务 ID 用雪花算法提前生成，回查时按 ID 查库。
+- **幂等**：靠任务状态的条件更新，不依赖消息去重；RUNNING 超过 60 秒的租约可被接手，完成时校验 `attempts`，过期的执行者写不进结果。
+- **回测口径**：第 t 天收盘出信号、第 t+1 天开盘价成交；指标用后复权价，成交用原始价，拆股调整持股数、分红计入现金；默认手续费、滑点各万分之五；策略访问未来数据会直接抛异常（有单元测试）。
+- **幸存者偏差**：股票池是现在的大盘股，报告里有说明，每份报告都附买入持有基准。
+
+### 实测（2026-12-05）
+
+**测试条件**：应用在本地（i9-12900H，16 GB，Win11，`-Xmx512m`），RocketMQ 5.5.0（单 Broker，堆 512 MB）和 MySQL 在 R730，经 SSH 隧道（RTT p50 约 12 ms）。
+每个任务 20 只股票、2015-03-02 ~ 2026-12-04；脚本 [`scripts/bench/backtest_bench.py`](scripts/bench/backtest_bench.py)。
+
+| 测试 | 结果 |
+|---|---|
+| 单个任务，回测线程池 1 线程 / 4 线程 | 中位数 945 ms / 317 ms |
+| 一次提交 40 个任务 | 提交 8.5 s（客户端串行），12.0 s 全部完成，约 3.3 个任务/秒，0 失败 |
+| 停掉消费者提交 30 个任务后恢复 | 堆积 30 条，消费者启动后 9.4 s 消费完 |
+
+| 故障演练 | 结果 |
+|---|---|
+| 策略固定抛异常 | 约 10 s、40 s、100 s 重试，101 s 进入死信队列，任务 FAILED 并保留错误原因 |
+| 回测执行中杀进程 | 重启后重投的消息在租约内领取失败，租约过期后第 2 次执行接手，约 80 s 后完成，只有 1 份报告 |
+| 插入任务后、提交事务前杀进程 | 重启 26 s 后 Broker 回查返回 COMMIT，任务正常执行（修复前一直回查失败，见下） |
+| 半消息发出、插入任务前杀进程 | 重启 15 s 后回查返回 ROLLBACK，库里没有任务，消息未投递 |
+| 停掉 Broker 后提交 | 0.7～1.1 s 返回 503，不留下任务 |
+
+演练中发现并修复的问题：
+1. **Broker 直接内存配小**：曾把 `MaxDirectMemorySize` 设为 256 MB，并发提交 40 个任务时 11 次事务提交请求报 `OutOfDirectMemoryError`（Netty 按 40 个 CPU 线程建内存池），之后的回查也失败，任务一直 PENDING。恢复默认 1 GB 后，Broker 重启 47 s 内回查把 11 条消息全部提交。
+2. **新启动的生产者收不到回查**：生产者只给发过消息的 Topic 所在 Broker 发心跳，重启后还没发消息时 Broker 回查报 `channel is null`。启动时主动拉路由、发心跳（`ProducerWarmup`）后解决。
+
 ## 目录
 
 ```
-docker-compose.yml        MySQL + Redis + XXL-JOB 调度中心 + 采集服务（部署在 R730）
+docker-compose.yml        MySQL + Redis + XXL-JOB 调度中心 + RocketMQ + 采集服务（部署在 R730）
+rocketmq-conf/            Broker 配置
 collector-py/             Python 采集服务（FastAPI + yfinance + AKShare）
 stock-app/                Spring Boot 应用
   datasource/             MarketDataSource 接口、HTTP 实现、主备切换、限流
@@ -190,10 +248,14 @@ stock-app/                Spring Boot 应用
   rank/                   涨跌 / 成交量排行
   watchlist/              自选股
   job/                    XXL-JOB 执行器和任务
+  backtest/engine/        回测引擎（纯计算，不依赖 Spring）：K 线、防未来数据的价格序列、指标、组合合并
+  backtest/strategy/      策略（双均线、布林带、买入持有、故障演练用策略）和注册表
+  backtest/service/       提交（事务消息）、本地事务和回查、消费、死信、执行和生产者预热
   resources/db/migration  Flyway 建表脚本
 scripts/deploy_r730.sh    同步到 R730（不覆盖 .env 和数据目录）
 scripts/xxl-job/          XXL-JOB 建库脚本（官方 3.5.0 表结构 + 本项目的执行器和任务）
-scripts/bench/            慢查询实验、接口压测
+scripts/rocketmq/         创建 Topic（回测 Topic、可读的死信 Topic）
+scripts/bench/            慢查询实验、接口压测、回测压测
 ```
 
 ## 已知限制 / 后续
@@ -204,6 +266,9 @@ scripts/bench/            慢查询实验、接口压测
 - Redis、XXL-JOB 调度中心都是单实例，没有哨兵 / 集群；执行器经 SSH 反向隧道注册，隧道断了调度就失败。
 - 用户标识暂用请求头 `X-User-Id`，没有鉴权（第 5 阶段由网关处理）。
 - XXL-JOB 失败告警还没配邮件。
+- RocketMQ 单 NameServer、单 Broker，没有开 ACL（只监听 127.0.0.1）；异步刷盘，断电可能丢最近的消息，没有“超时未完成任务”的补偿扫描。
+- 回测只做多、日线级别，不考虑停牌和涨跌停，没有仓位管理和再平衡。
+- RocketMQ 镜像的日志时间写死东八区（logback 配置），与其他服务的 UTC 日志对照时要换算。
 - 备份：`scripts/backup_mysql.sh`（mysqldump，保留 7 天，已在 R730 上试跑成功）；需在 R730 的 crontab 中加入每日任务（见下方“需要手动完成”）。备份与 `/data` 系统备份同在一台机器上，不算异地，但数据可重新采集。
 
 ## 需要手动完成
