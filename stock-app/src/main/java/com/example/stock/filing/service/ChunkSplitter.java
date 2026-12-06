@@ -20,28 +20,33 @@ import java.util.regex.Pattern;
  * 后面的块只剩数据行，看不出是哪个业务分部、哪一列是哪一年：实测摩根大通 10-Q 里
  * “消费者与社区银行”分部的净利息收入被模型当成了全公司的。
  * 所以大表格按行切，每一块开头都重复“表格前的标题 + 表头行”。
+ * <p>
+ * 版本 3：标题从“最近 2 行”放宽到“最近 6 行，遇到分页标记就停”。摩根大通业绩补充材料每页开头是
+ * “Page 11 / 公司名 / 分部名 / 表名 / 单位 / QUARTERLY TRENDS / 1Q26 Change”，分部名在第 3 行，只取 2 行拿不到。
  */
 public class ChunkSplitter {
 
     /** 切块规则的版本：规则变了要重新切块、重新向量化，旧版本的公告由 reindex-outdated 重建 */
-    public static final int VERSION = 2;
+    public static final int VERSION = 3;
 
     private static final String CELL_SEP = " | ";
     private static final int MIN_CHUNK = 20;
     /** 表格中间不带 | 的短行（“Revenue”“Noninterest expense” 这种分组标签）仍算表格的一部分 */
     private static final int LABEL_MAX = 80;
     /**
-     * 表格标题：往前最多看 5 行，取最多 2 行像标题的短行（业务分部名、“Selected income statement data”）。
-     * 以句号结尾的是正文句子，跳过；遇到长段落就停。
+     * 表格标题：往前最多看 8 行，取最多 6 行像标题的短行（业务分部名、“Selected income statement data”、单位）。
+     * 以句号结尾的是正文句子，跳过；遇到长段落或分页标记就停（再往前是上一页的内容）。
      */
-    private static final int CAPTION_LOOKBACK = 5;
-    private static final int CAPTION_LINES = 2;
+    private static final int CAPTION_LOOKBACK = 8;
+    private static final int CAPTION_LINES = 6;
     private static final int CAPTION_LINE_MAX = 120;
     private static final int PARAGRAPH_MIN = 200;
     private static final int HEADER_ROWS_MAX = 4;
     /** 除第一列外没有一个单元格是数值（年份不算）的行算表头，例如 “(in millions) | 2026 | 2025 | Change” */
     private static final Pattern YEAR = Pattern.compile("(19|20)\\d{2}");
     private static final Pattern NUMBER = Pattern.compile("[($-]*\\d[\\d,.]*%?\\)?");
+    /** 分页标记：“Page 11”、“- 12 -”、单独一行的页码 */
+    private static final Pattern PAGE_MARK = Pattern.compile("(?i)page\\s+\\d+|-\\s*\\d+\\s*-|\\d{1,3}");
 
     private final DocumentSplitter splitter;
     private final int chunkSize;
@@ -166,7 +171,11 @@ public class ChunkSplitter {
         return true;
     }
 
-    /** 把章节正文分成正文块和表格块；表格块记下它前面最多 3 行短文字作为标题 */
+    public static boolean isPageMark(String line) {
+        return PAGE_MARK.matcher(line.strip()).matches();
+    }
+
+    /** 把章节正文分成正文块和表格块；表格块记下它前面的几行短文字作为标题 */
     private static List<Block> blocks(String text) {
         String[] lines = text.split("\n");
         List<Block> out = new ArrayList<>();
@@ -184,7 +193,7 @@ public class ChunkSplitter {
                 if (l.contains(CELL_SEP)) {
                     table.add(l);
                     i++;
-                } else if (!l.isBlank() && l.length() <= LABEL_MAX && nextRowWithin(lines, i + 1, 2)) {
+                } else if (!l.isBlank() && l.length() <= LABEL_MAX && !isPageMark(l) && nextRowWithin(lines, i + 1, 2)) {
                     table.add(l);
                     i++;
                 } else {
@@ -195,7 +204,7 @@ public class ChunkSplitter {
             int stop = Math.max(0, prose.size() - CAPTION_LOOKBACK);
             for (int k = prose.size() - 1; k >= stop && caption.size() < CAPTION_LINES; k--) {
                 String p = prose.get(k).strip();
-                if (p.length() >= PARAGRAPH_MIN) {
+                if (p.length() >= PARAGRAPH_MIN || isPageMark(p)) {
                     break;
                 }
                 if (p.isEmpty() || p.length() > CAPTION_LINE_MAX || p.endsWith(".")) {

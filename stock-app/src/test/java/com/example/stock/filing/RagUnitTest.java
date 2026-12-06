@@ -130,6 +130,50 @@ class RagUnitTest {
     }
 
     @Test
+    void segmentNameAtTopOfPageReachesEveryTableChunk() {
+        // 摩根大通业绩补充材料：上一页的表格和脚注 → Page 19 → 公司名 / 分部名 / 表名 / 单位 / QUARTERLY TRENDS / 1Q26 Change → 表格
+        StringBuilder t = new StringBuilder("""
+                Credit Portfolio VaR | 120 | 118 | 115
+                (e)Credit Portfolio VaR includes the derivative CVA, hedges of the CVA and credit spread sensitivities of certain fair value option elected loans, and the related hedges.
+                Page 19
+                JPMORGAN CHASE & CO.
+                ASSET & WEALTH MANAGEMENT
+                FINANCIAL HIGHLIGHTS
+                (in millions, except ratio and employee data)
+                QUARTERLY TRENDS
+                1Q26 Change
+                1Q26 | 4Q25 | 3Q25 | 2Q25 | 1Q25 | 4Q25 | 1Q25
+                INCOME STATEMENT
+                """);
+        for (int i = 0; i < 25; i++) {
+            t.append("Revenue line ").append(i).append(" | 1,036 | 969 | 7 | 2,954 | 2,696 | 10 | 3\n");
+        }
+        t.append("NET INCOME | 1,792 | 1,671 | 1,540 | 1,486 | 1,583 | 7 | 13\n");
+        for (int i = 0; i < 25; i++) {
+            t.append("Metric line ").append(i).append(" | 4,715 | 4,357 | 8 | 14,019 | 12,992 | 8 | 1\n");
+        }
+        List<ChunkSplitter.Chunk> chunks = new ChunkSplitter(1200, 150)
+                .split(List.of(new SecDtos.Section("Exhibit supplement.htm", t.toString())));
+        List<ChunkSplitter.Chunk> table = chunks.stream().filter(c -> c.text().contains("| 1,036 |")
+                || c.text().contains("| 4,715 |") || c.text().contains("NET INCOME")).toList();
+        assertThat(table).hasSizeGreaterThanOrEqualTo(3);
+        assertThat(table).allSatisfy(c -> assertThat(c.text())
+                .contains("ASSET & WEALTH MANAGEMENT", "FINANCIAL HIGHLIGHTS", "1Q26 | 4Q25 | 3Q25"));
+        // 分页标记之前是上一页：页码和上一页的数据都不能混进本页表格的标题
+        assertThat(table).allSatisfy(c -> assertThat(c.text()).doesNotContain("Page 19", "Credit Portfolio VaR"));
+        assertThat(chunks).allSatisfy(c -> assertThat(c.text().length()).isLessThanOrEqualTo(1200));
+    }
+
+    @Test
+    void pageMarkDetection() {
+        assertThat(ChunkSplitter.isPageMark("Page 11")).isTrue();
+        assertThat(ChunkSplitter.isPageMark(" - 12 - ")).isTrue();
+        assertThat(ChunkSplitter.isPageMark("27")).isTrue();
+        assertThat(ChunkSplitter.isPageMark("2026")).isFalse();
+        assertThat(ChunkSplitter.isPageMark("PAGE ONE SUMMARY")).isFalse();
+    }
+
+    @Test
     void smallTableStaysWithText() {
         String text = "Products and services net sales were as follows.\n"
                 + "(in millions) | 2026 | 2025\nProducts | 307,003 | 294,866\nServices | 109,158 | 96,169\n"
