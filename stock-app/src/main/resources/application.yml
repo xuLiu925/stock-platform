@@ -112,6 +112,9 @@ stock:
     candidates: 20
     max-concurrent: 1
     breaker-open: 30s
+    # 查询改写：大模型把问题改写成英文关键词再检索（CPU 上约 5 秒）；超时就用原问题
+    rewrite-enabled: true
+    rewrite-timeout: 30s
   # 股票池：故意包含 INTC、DIS、PFE 这类近年表现差的股票，避免只挑赢家造成幸存者偏差
   pool:
     - { symbol: AAPL,  name: "Apple Inc.",                    exchange: NASDAQ }

@@ -27,6 +27,9 @@ import java.util.Optional;
  * <p>
  * 为什么用 RRF：两路分数不可比（BM25 分数没有上限，余弦相似度在 0~1），RRF 只看名次：
  * score = Σ 1 / (60 + rank)。在 Java 里算：能看到每段资料在两路里各排第几，向量不可用时也容易降级为单路。
+ * <p>
+ * 查询改写（见 {@link QueryRewriter}）：BM25 用改写出的英文关键词（中文问题直接查英文公告一个词也匹配不到）；
+ * 向量检索用原问题和关键词各查一次（原问题保留完整语义，关键词更聚焦），三路一起做 RRF。改写失败就退回原来的两路。
  */
 @Component
 @RequiredArgsConstructor
@@ -38,8 +41,11 @@ public class HybridRetriever {
     private final SecIndexManager indexManager;
     private final EmbeddingService embedding;
     private final StockProperties props;
+    private final QueryRewriter rewriter;
 
-    public record Retrieval(List<RetrievedChunk> chunks, String mode, long embedMs, long searchMs) {
+    /** searchQuery：BM25 实际用的查询（改写后的关键词，或者原问题） */
+    public record Retrieval(List<RetrievedChunk> chunks, String mode, String searchQuery, long rewriteMs,
+                            long embedMs, long searchMs) {
     }
 
     public Retrieval retrieve(String question, SearchFilter filter) {
@@ -47,18 +53,27 @@ public class HybridRetriever {
         List<Query> filters = filter.toQueries();
 
         long t0 = System.currentTimeMillis();
-        Optional<float[]> vector = embedding.embedQuery(question);
-        long embedMs = System.currentTimeMillis() - t0;
+        Optional<String> keywords = props.rag().rewriteEnabled() ? rewriter.rewrite(question) : Optional.empty();
+        long rewriteMs = System.currentTimeMillis() - t0;
+        String searchQuery = keywords.orElse(question);
 
         long t1 = System.currentTimeMillis();
+        List<float[]> vectors = new ArrayList<>();
+        embedding.embedQuery(question).ifPresent(vectors::add);
+        if (keywords.isPresent() && !vectors.isEmpty()) {   // 原问题向量化失败说明熔断了，不再试第二次
+            embedding.embedQuery(keywords.get()).ifPresent(vectors::add);
+        }
+        long embedMs = System.currentTimeMillis() - t1;
+
+        long t2 = System.currentTimeMillis();
         List<Hit<ChunkDoc>> bm25 = FilingSearchService.call(() -> es.search(s -> s.index(indexManager.alias())
                 .size(candidates)
-                .query(q -> q.bool(b -> b.must(m -> m.match(mm -> mm.field("text").query(question))).filter(filters)))
+                .query(q -> q.bool(b -> b.must(m -> m.match(mm -> mm.field("text").query(searchQuery))).filter(filters)))
                 .source(src -> src.filter(f -> f.excludes("embedding"))), ChunkDoc.class)).hits().hits();
-        List<Hit<ChunkDoc>> knn = List.of();
-        if (vector.isPresent()) {
-            List<Float> qv = new ArrayList<>(vector.get().length);
-            for (float x : vector.get()) {
+        List<List<Hit<ChunkDoc>>> knn = new ArrayList<>();
+        for (float[] v : vectors) {
+            List<Float> qv = new ArrayList<>(v.length);
+            for (float x : v) {
                 qv.add(x);
             }
             SearchResponse<ChunkDoc> resp = FilingSearchService.call(() -> es.search(s -> s.index(indexManager.alias())
@@ -66,16 +81,21 @@ public class HybridRetriever {
                     .knn(k -> k.field("embedding").queryVector(qv).k(candidates).numCandidates(candidates * 5)
                             .filter(filters))
                     .source(src -> src.filter(f -> f.excludes("embedding"))), ChunkDoc.class));
-            knn = resp.hits().hits();
+            knn.add(resp.hits().hits());
         }
-        long searchMs = System.currentTimeMillis() - t1;
+        long searchMs = System.currentTimeMillis() - t2;
 
-        List<RetrievedChunk> fused = fuse(bm25, knn, props.rag().topK());
-        String mode = vector.isPresent() ? "hybrid" : "keyword_only";
-        return new Retrieval(fused, mode, embedMs, searchMs);
+        List<RetrievedChunk> fused = fuseAll(bm25, knn, props.rag().topK());
+        String mode = vectors.isEmpty() ? "keyword_only" : "hybrid";
+        return new Retrieval(fused, mode, searchQuery, rewriteMs, embedMs, searchMs);
     }
 
     static List<RetrievedChunk> fuse(List<Hit<ChunkDoc>> bm25, List<Hit<ChunkDoc>> knn, int topK) {
+        return fuseAll(bm25, List.of(knn), topK);
+    }
+
+    /** 一路 BM25 + 若干路向量检索做 RRF；vectorRank 记的是各路向量检索里最好的名次 */
+    static List<RetrievedChunk> fuseAll(List<Hit<ChunkDoc>> bm25, List<List<Hit<ChunkDoc>>> knnLists, int topK) {
         Map<String, Acc> acc = new LinkedHashMap<>();
         for (int i = 0; i < bm25.size(); i++) {
             Acc a = acc.computeIfAbsent(bm25.get(i).id(), k -> new Acc());
@@ -83,22 +103,27 @@ public class HybridRetriever {
             a.bm25Rank = i + 1;
             a.score += 1.0 / (RRF_K + i + 1);
         }
-        for (int i = 0; i < knn.size(); i++) {
-            Acc a = acc.computeIfAbsent(knn.get(i).id(), k -> new Acc());
-            a.doc = knn.get(i).source();
-            a.vectorRank = i + 1;
-            a.score += 1.0 / (RRF_K + i + 1);
+        for (List<Hit<ChunkDoc>> knn : knnLists) {
+            for (int i = 0; i < knn.size(); i++) {
+                Acc a = acc.computeIfAbsent(knn.get(i).id(), k -> new Acc());
+                a.doc = knn.get(i).source();
+                a.vectorRank = a.vectorRank == null ? i + 1 : Math.min(a.vectorRank, i + 1);
+                a.score += 1.0 / (RRF_K + i + 1);
+            }
         }
         List<Acc> sorted = acc.values().stream().sorted(Comparator.comparingDouble((Acc a) -> -a.score)).toList();
         // 去重：10-K 和每份 10-Q 会重复披露同样的风险因素，实测前 5 名里有 3 段是同一句话。
-        // 正文开头相同（归一化后前 200 字符）的只保留排名最高的一段，后面的名额让给其他内容
-        java.util.Set<String> seen = new java.util.HashSet<>();
+        // 正文开头相同（归一化后前 200 字符）的只保留排名最高的一段，后面的名额让给其他内容。
+        // 只在不同公告之间去重：同一篇公告里开头相同的是同一张大表切出来的几块（每块都重复标题和表头），
+        // 内容不同，不能删（实测摩根大通分部表含净利润的那一块就是这样被当成重复删掉的）
+        Map<String, Long> seen = new java.util.HashMap<>();
         List<RetrievedChunk> out = new ArrayList<>();
         for (Acc a : sorted) {
             if (out.size() >= topK) {
                 break;
             }
-            if (!seen.add(dedupKey(a.doc.getText()))) {
+            Long firstFiling = seen.putIfAbsent(dedupKey(a.doc.getText()), a.doc.getFilingId());
+            if (firstFiling != null && !firstFiling.equals(a.doc.getFilingId())) {
                 continue;
             }
             ChunkDoc d = a.doc;

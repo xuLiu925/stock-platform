@@ -3,6 +3,7 @@ package com.example.stock.filing.rag;
 import com.example.stock.config.StockProperties;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.StreamingChatModel;
+import dev.langchain4j.model.chat.request.ResponseFormat;
 import dev.langchain4j.model.ollama.OllamaChatModel;
 import dev.langchain4j.model.ollama.OllamaEmbeddingModel;
 import dev.langchain4j.model.ollama.OllamaStreamingChatModel;
@@ -48,6 +49,20 @@ public class ModelConfig {
         StockProperties.Rag rag = props.rag();
         return OllamaStreamingChatModel.builder().baseUrl(rag.ollamaBaseUrl()).modelName(rag.chatModel())
                 .timeout(rag.chatTimeout()).think(false).temperature(0.1).build();
+    }
+
+    /**
+     * 查询改写用的模型：同一个大模型，但要求输出 JSON、温度 0、超时短。
+     * 不注册成 ChatModel bean（否则 RagService 注入 ChatModel 时有两个候选），包在 QueryRewriter 里。
+     * 开关 rag.rewrite-enabled 在 HybridRetriever 里判断。
+     */
+    @Bean
+    public QueryRewriter queryRewriter(StockProperties props) {
+        StockProperties.Rag rag = props.rag();
+        ChatModel model = OllamaChatModel.builder().baseUrl(rag.ollamaBaseUrl()).modelName(rag.chatModel())
+                .timeout(rag.rewriteTimeout()).think(false).temperature(0.0)
+                .responseFormat(ResponseFormat.JSON).maxRetries(0).build();
+        return new QueryRewriter(model);
     }
 
     @Bean

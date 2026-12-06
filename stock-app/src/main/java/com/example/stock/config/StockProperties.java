@@ -126,7 +126,9 @@ public record StockProperties(@Valid @NotNull Collector collector,
                       int topK,
                       int candidates,
                       int maxConcurrent,
-                      @NotNull Duration breakerOpen) {
+                      @NotNull Duration breakerOpen,
+                      boolean rewriteEnabled,
+                      @NotNull Duration rewriteTimeout) {
     }
 
     public enum LocalTxFault { NONE, DELAY_BEFORE_INSERT, DELAY_AFTER_INSERT }

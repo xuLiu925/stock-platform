@@ -3,6 +3,7 @@ package com.example.stock.filing;
 import co.elastic.clients.elasticsearch.core.search.Hit;
 import com.example.stock.filing.client.SecDtos;
 import com.example.stock.filing.rag.CitationValidator;
+import com.example.stock.filing.rag.QueryRewriter;
 import com.example.stock.filing.rag.RetrievedChunk;
 import com.example.stock.filing.search.ChunkDoc;
 import com.example.stock.filing.service.ChunkSplitter;
@@ -66,13 +67,60 @@ class RagUnitTest {
     @Test
     void rrfDropsNearDuplicateChunks() throws Exception {
         // 10-K 和 10-Q 重复披露的同一段风险因素（只是空白和大小写不同），只保留排名最高的一段
-        List<Hit<ChunkDoc>> bm25 = List.of(hit("k", "Export controls  restricting our ability"),
-                hit("q", "export controls restricting\nour ability"), hit("x", "Something else"));
+        List<Hit<ChunkDoc>> bm25 = List.of(hit("k", 1L, "Export controls  restricting our ability"),
+                hit("q", 2L, "export controls restricting\nour ability"), hit("x", 3L, "Something else"));
         Method fuse = Class.forName("com.example.stock.filing.rag.HybridRetriever")
                 .getDeclaredMethod("fuse", List.class, List.class, int.class);
         fuse.setAccessible(true);
         List<RetrievedChunk> out = (List<RetrievedChunk>) fuse.invoke(null, bm25, List.of(), 2);
         assertThat(out).extracting(RetrievedChunk::chunkId).containsExactly("k", "x");
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void chunksOfOneBigTableAreNotDuplicates() throws Exception {
+        // 同一篇公告的同一张大表：每块开头都重复标题和表头（前 200 字符相同），但数据行不同，不能当重复删掉
+        String head = "ASSET & WEALTH MANAGEMENT\nFINANCIAL HIGHLIGHTS\n(in millions, except ratio and employee data)\n"
+                + "QUARTERLY TRENDS\n3Q26 Change | 2026 Change\n3Q26 | 2Q26 | 1Q26 | 4Q25 | 3Q25 | 2Q25 | 3Q25 | 2026 | 2025 | 2025\n";
+        List<Hit<ChunkDoc>> bm25 = List.of(hit("t#95", 7L, head + "Asset management fees | 3,800 | 3,700"),
+                hit("t#96", 7L, head + "NET INCOME | 1,843 | 1,957"),
+                hit("other#40", 8L, head + "NET INCOME | 1,775 | 1,808"));
+        Method fuse = Class.forName("com.example.stock.filing.rag.HybridRetriever")
+                .getDeclaredMethod("fuse", List.class, List.class, int.class);
+        fuse.setAccessible(true);
+        List<RetrievedChunk> out = (List<RetrievedChunk>) fuse.invoke(null, bm25, List.of(), 5);
+        // 同一篇的两块都保留；另一篇开头完全相同的那块（这里故意构造成同样的表头）按跨公告重复去掉
+        assertThat(out).extracting(RetrievedChunk::chunkId).containsExactly("t#95", "t#96");
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void rrfAcrossOneKeywordAndTwoVectorLists() throws Exception {
+        // 原问题向量排第 3、关键词向量排第 1：两路的分数都加上，vectorRank 记最好的名次
+        List<Hit<ChunkDoc>> bm25 = List.of(hit("a"), hit("t"));
+        List<List<Hit<ChunkDoc>>> knn = List.of(List.of(hit("b"), hit("c"), hit("t")), List.of(hit("t"), hit("b")));
+        Method fuseAll = Class.forName("com.example.stock.filing.rag.HybridRetriever")
+                .getDeclaredMethod("fuseAll", List.class, List.class, int.class);
+        fuseAll.setAccessible(true);
+        List<RetrievedChunk> out = (List<RetrievedChunk>) fuseAll.invoke(null, bm25, knn, 3);
+        assertThat(out.get(0).chunkId()).isEqualTo("t");
+        assertThat(out.get(0).bm25Rank()).isEqualTo(2);
+        assertThat(out.get(0).vectorRank()).isEqualTo(1);
+    }
+
+    @Test
+    void rewriteOutputParsing() {
+        assertThat(QueryRewriter.parse("{\"keywords\": [\"net income\", \"asset and wealth management\"]}"))
+                .contains("net income asset and wealth management");
+        assertThat(QueryRewriter.parse("{\"keywords\": \"automotive gross margin\"}")).contains("automotive gross margin");
+        assertThat(QueryRewriter.parse("{\n  \"keywords\": [\n    \"Greater China\",\n    \"net sales\"\n  ]\n}"))
+                .contains("Greater China net sales");
+        // 不合格的词丢掉（中文、可能拼进查询语法的符号）；一个都不剩、不是 JSON、没有 keywords 字段 → empty，退回原问题
+        assertThat(QueryRewriter.parse("{\"keywords\": [\"净利润\", \"net income\", \"text:*\"]}")).contains("net income");
+        assertThat(QueryRewriter.parse("{\"keywords\": [\"净利润\"]}")).isEmpty();
+        assertThat(QueryRewriter.parse("net income")).isEmpty();
+        assertThat(QueryRewriter.parse("{\"answer\": \"x\"}")).isEmpty();
+        assertThat(QueryRewriter.parse(null)).isEmpty();
     }
 
     @Test
@@ -196,9 +244,13 @@ class RagUnitTest {
     }
 
     private static Hit<ChunkDoc> hit(String id, String text) {
+        return hit(id, 1L, text);
+    }
+
+    private static Hit<ChunkDoc> hit(String id, long filingId, String text) {
         ChunkDoc d = new ChunkDoc();
         d.setChunkId(id);
-        d.setFilingId(1L);
+        d.setFilingId(filingId);
         d.setText(text);
         return Hit.of(h -> h.id(id).index("sec_chunks_v1").source(d));
     }
