@@ -25,3 +25,5 @@ logs/
 /elasticsearch/
 /nacos/
 /kafka/
+/frontend/node_modules/
+/frontend/dist/

@@ -364,11 +364,27 @@ filingSyncJob / POST /api/filings/sync
 - **网关**（Spring Cloud Gateway，8080，行情服务让出 8080 改为 8081）：按路径转发到各服务（`lb://` 经 Nacos 找实例）；JWT 校验（oauth2-resource-server，HS256），按路径分公开 / 登录 / 管理员三级；删掉客户端传来的 `X-User-Id`，按令牌重新写入；路径规范化后任一段是 `internal` 就返回 404（`/api/../internal` 也挡住）；每个请求一个 `X-Request-Id` 并记访问日志。实测：伪造 `X-User-Id: 1` 加用户 902 的令牌提交回测，任务归 902，用户 1 查不到。
 - **Sentinel**：网关限流规则放 Nacos（`gateway-flow-rules`），改了实时生效：行情 300 QPS、公告搜索 150 QPS、问答每个 IP 每分钟 3 次，超限返回 429 JSON。实测把行情改成 5 QPS，40 个并发请求 5 个成功、35 个 429，改回 300 后 40 个全成功。回测服务调行情服务加熔断（资源 `market-series`，慢调用比例和异常比例两条规则，规则也在 Nacos），熔断打开后不再调用、按“可重试”处理，404 不计入熔断。
 - **Docker / CI**：一个通用的多阶段 `Dockerfile`（`--build-arg MODULE=`，BuildKit 缓存 Maven 仓库，Spring Boot 分层 jar，非 root 运行）；`deploy/docker-compose.apps.yml` 在 R730 上跑六个服务（host 网络，因为 Broker 宣告地址是 127.0.0.1；Nacos 命名空间 `r730` 和本地开发的实例隔开）。R730 上六个镜像都已构建成功（550 ~ 718 MB），**还没启动容器**。GitHub Actions：`mvn verify` 跑全部 69 个单元测试，然后逐个模块构建镜像（不推送）。不做自动部署：服务器没有公网 IP，由开发电脑执行 `scripts/deploy_apps.sh --up`。
-- **Kafka 价格提醒**（alert-service，8085）：R730 上加 Kafka 3.9.1（KRaft 单节点，127.0.0.1:23092）。模拟行情（以最近交易日收盘价为起点的随机游走，每秒每只股票一跳）→ `price-ticks`（3 分区，Key 为股票代码）→ 消费组 `alert-evaluator` 判断提醒 → `alert-notifications`（Key 为用户 ID）→ 消费组 `alert-notifier` 写通知表（按 `alert_id` 唯一键去重）。触发时先发通知再改状态，最坏重复通知、不会漏。消费失败重试 3 次后转到 `<topic>.DLT`。
+- **Kafka 价格提醒**（alert-service，8085）：R730 上加 Kafka 3.9.1（KRaft 单节点，127.0.0.1:23092）。模拟行情（围绕最近交易日收盘价、均值回归的随机游走，每秒每只股票一跳）→ `price-ticks`（3 分区，Key 为股票代码）→ 消费组 `alert-evaluator` 判断提醒 → `alert-notifications`（Key 为用户 ID）→ 消费组 `alert-notifier` 写通知表（按 `alert_id` 唯一键去重）。触发时先发通知再改状态，最坏重复通知、不会漏。消费失败重试 3 次后转到 `<topic>.DLT`。
 
 实测（2026-12-10，本地电脑跑七个服务，中间件在 R730，经 SSH 隧道）：
 - 价格提醒：AAPL 收盘 352.27，设 “≥ 352.97” 的提醒，约 4 秒后触发（第 89 跳，模拟价 357.0462）；从这一跳的时间到通知写入数据库 1.18 秒。“≤ 176.13” 那条保持生效中；不存在的股票返回 40400；不带令牌 401。两个消费组积压都是 0。
 - 故障演练（坏消息）：往 `price-ticks` 写一条不是 JSON 的消息，反序列化失败后进了 `price-ticks.DLT`，消费位点照常前进，分区没有被卡住。
+
+## 前端
+
+`frontend/`：Vue 3 + Vite + ECharts，不用组件库。四个页面：行情（K 线、均线、成交量、排行、自选股）、回测（提交、轮询状态、净值曲线和基准对比、最大回撤区间）、价格提醒（新建、取消、通知每 3 秒刷新）、公告搜索（关键词高亮）。
+
+```powershell
+cd frontend; npm install; npm run dev     # http://localhost:5173，/api 经 Vite 代理到网关 8080
+```
+右上角粘贴 `python scripts/dev_token.py --user 1` 签发的令牌即可使用需要登录的功能。
+
+几个设计点：
+- 同源：开发时 Vite 代理、部署后 Nginx 反向代理 `/api` 到网关，浏览器看来都是同一个源，不需要 CORS。
+- 公告高亮片段来自 SEC 原文，先整段 HTML 转义，再只放行 `<em>`，避免 `v-html` 带来的 XSS。
+- 回测提交带 `Idempotency-Key`，重复点击或超时重试不会提交两个任务。
+- 页面按路由懒加载，ECharts 按需引入、单独打包（约 560 KB，gzip 后 187 KB）。
+- 涨红跌绿（国内习惯）。令牌暂存 localStorage（有被 XSS 读走的风险，正式做法是登录接口下发 HttpOnly Cookie）。
 
 ## 目录
 
@@ -379,6 +395,7 @@ Dockerfile                所有 Java 服务共用的多阶段构建（--build-a
 deploy/docker-compose.apps.yml  在 R730 上用容器跑六个 Java 服务（host 网络，Nacos 命名空间 r730，端口 23080 ~ 23085）
 .github/workflows/ci.yml  CI：编译、单元测试、逐个模块构建镜像（不推送、不自动部署）
 gateway/                  网关（8080）：路由、JWT 鉴权、屏蔽 /internal、请求 ID 和访问日志、Sentinel 限流（规则在 Nacos）
+frontend/                 前端（Vue 3 + Vite + ECharts）
 alert-service/            价格提醒（8085）：模拟行情 → Kafka price-ticks → 判断提醒条件 → alert-notifications → 写通知
 rocketmq-conf/            Broker 配置
 collector-py/             Python 采集服务（FastAPI + yfinance + AKShare；sec.py 抓 SEC 公告）
@@ -428,6 +445,7 @@ scripts/eval/             RAG 评测集（rag_eval_set.json）、评测脚本（
 - 采集服务是单点（见故障演练）。
 - Redis、XXL-JOB 调度中心都是单实例，没有哨兵 / 集群；执行器经 SSH 反向隧道注册，隧道断了调度就失败。
 - 网关只校验令牌，没有登录 / 注册和用户表（令牌用脚本签发）；对称密钥（HS256），所有校验方都要持有同一个密钥，改成非对称（RS256）后服务只需要公钥。下游服务信任网关写的 `X-User-Id`，绕过网关直连服务端口就能伪造，所以服务端口只绑 127.0.0.1。
+- 服务被强制停止（没有从 Nacos 注销）后的十几秒里，网关仍会把请求转给已停止的实例，返回 500（连接被拒绝）。实测于重启 alert-service 时。
 - 价格提醒的行情是模拟的随机游走，不是真实行情；Kafka 单节点、1 副本、没开认证（只监听 127.0.0.1）。提醒规则缓存每 5 秒刷新，其他实例新建的提醒最多晚 5 秒生效。
 - 容器部署（`deploy/docker-compose.apps.yml`）用 host 网络：XXL-JOB 执行器和 Sentinel 通信端口会监听所有网卡，靠服务器的 ufw（只放行 SSH）挡住外部访问。CI 不自动部署（服务器没有公网 IP）。
 - XXL-JOB 失败告警还没配邮件。
