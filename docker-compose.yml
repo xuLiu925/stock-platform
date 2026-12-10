@@ -258,3 +258,38 @@ services:
     depends_on:
       es-setup:
         condition: service_completed_successfully
+
+  # ---------- 第 5 阶段：Nacos 注册中心 / 配置中心 ----------
+  # 版本跟 Spring Cloud Alibaba 2025.0.0.0 里的 nacos-client（3.0.3）一致；单机模式，数据用内置存储（./nacos/data）。
+  # 端口（都只绑 127.0.0.1，开发电脑经 SSH 隧道访问）：
+  #   23848 → 8848  HTTP 接口，应用里配置的 server-addr
+  #   24848 → 9848  gRPC：2.x 以后的客户端用“HTTP 端口 + 1000”连 gRPC，所以必须是 23848 + 1000，不能随便选
+  #   23849 → 8080  控制台（3.x 起控制台单独一个端口），第一次打开时设置管理员 nacos 的密码
+  # 开启鉴权：注册服务、读写配置都要账号密码；令牌和服务端身份标识放在 .env（NACOS_AUTH_*）。
+  nacos:
+    image: nacos/nacos-server:v3.0.3
+    restart: unless-stopped
+    environment:
+      MODE: standalone
+      NACOS_AUTH_ENABLE: "true"
+      NACOS_AUTH_TOKEN: ${NACOS_AUTH_TOKEN:-}
+      NACOS_AUTH_IDENTITY_KEY: ${NACOS_AUTH_IDENTITY_KEY:-}
+      NACOS_AUTH_IDENTITY_VALUE: ${NACOS_AUTH_IDENTITY_VALUE:-}
+      JVM_XMS: 512m
+      JVM_XMX: 512m
+      JVM_XMN: 256m
+      TZ: UTC
+    # 堆 512M，但元空间、直接内存、线程栈另算：限制 1g 时启动后就用到 886M，太紧，放到 1.5g
+    mem_limit: 1536m
+    ports:
+      - "127.0.0.1:23848:8848"
+      - "127.0.0.1:24848:9848"
+      - "127.0.0.1:23849:8080"
+    volumes:
+      - ./nacos/data:/home/nacos/data
+      - ./nacos/logs:/home/nacos/logs
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/8848"]
+      interval: 10s
+      timeout: 3s
+      retries: 30

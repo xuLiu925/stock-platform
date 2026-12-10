@@ -32,6 +32,18 @@ spring:
     password: ${ES_APP_PASSWORD:}
     connection-timeout: 2s
     socket-timeout: 30s
+  # Nacos 注册中心在 R730，经 SSH 隧道 -L 23848 -L 24848 访问（客户端用 23848 + 1000 连 gRPC，两个端口都要转发）。
+  # 开启了鉴权：账号 nacos，密码放 application-local.yml（spring.cloud.nacos.password）或环境变量 NACOS_PASSWORD。
+  # 没开隧道时可以用 NACOS_ENABLED=false 关掉注册，单体照常运行。
+  cloud:
+    nacos:
+      server-addr: 127.0.0.1:23848
+      username: nacos
+      password: ${NACOS_PASSWORD:}
+      discovery:
+        enabled: ${NACOS_ENABLED:true}
+        # 所有服务都在开发电脑上跑，注册 127.0.0.1；不写的话会挑一块网卡的地址（可能是 Tailscale 或局域网），换网络就连不上
+        ip: 127.0.0.1
   flyway:
     enabled: true
     locations: classpath:db/migration

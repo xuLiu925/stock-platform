@@ -42,15 +42,19 @@
    ```
 2. **本地开 SSH 隧道**（保持窗口开着）：
    ```powershell
-   ssh -N -L 23306:127.0.0.1:23306 -L 23800:127.0.0.1:23800 -L 26379:127.0.0.1:26379 -L 28080:127.0.0.1:28080 -L 23876:127.0.0.1:23876 -L 23911:127.0.0.1:23911 -L 23909:127.0.0.1:23909 -L 23881:127.0.0.1:23881 -L 23920:127.0.0.1:23920 -L 23561:127.0.0.1:23561 -L 23434:127.0.0.1:11434 -R 127.0.0.1:29999:127.0.0.1:9999 <user>@<r730>
+   ssh -N -L 23306:127.0.0.1:23306 -L 23800:127.0.0.1:23800 -L 26379:127.0.0.1:26379 -L 28080:127.0.0.1:28080 -L 23876:127.0.0.1:23876 -L 23911:127.0.0.1:23911 -L 23909:127.0.0.1:23909 -L 23881:127.0.0.1:23881 -L 23920:127.0.0.1:23920 -L 23561:127.0.0.1:23561 -L 23434:127.0.0.1:11434 -L 23848:127.0.0.1:23848 -L 24848:127.0.0.1:24848 -L 23849:127.0.0.1:23849 -R 127.0.0.1:29999:127.0.0.1:9999 <user>@<r730>
    ```
-   `-R` 让服务器上的调度中心能回调本地的 XXL-JOB 执行器。管理界面：XXL-JOB <http://127.0.0.1:28080>，RocketMQ 控制台 <http://127.0.0.1:23881>（账号 admin，密码是 `.env` 的 `ROCKETMQ_DASHBOARD_PASSWORD`），Kibana <http://127.0.0.1:23561>（账号 elastic，密码是 `.env` 的 `ELASTIC_PASSWORD`）。
-3. **本地配置密钥**：把 `stock-app/application-local.example.yml` 复制成 `application-local.yml`，填入 `.env` 里的 `MYSQL_PASSWORD`、`REDIS_PASSWORD`、`XXL_JOB_ACCESS_TOKEN`、`ES_APP_PASSWORD`（该文件不进 Git）。抓 SEC 公告需要在 `.env` 里设置 `SEC_USER_AGENT`（名字和联系邮箱，SEC 的要求）。
+   `-R` 让服务器上的调度中心能回调本地的 XXL-JOB 执行器。管理界面：XXL-JOB <http://127.0.0.1:28080>，RocketMQ 控制台 <http://127.0.0.1:23881>（账号 admin，密码是 `.env` 的 `ROCKETMQ_DASHBOARD_PASSWORD`），Kibana <http://127.0.0.1:23561>（账号 elastic，密码是 `.env` 的 `ELASTIC_PASSWORD`），Nacos 控制台 <http://127.0.0.1:23849>（账号 nacos，第一次打开时设置密码）。
+3. **本地配置密钥**：把 `stock-app/application-local.example.yml` 复制成 `application-local.yml`，填入 `.env` 里的 `MYSQL_PASSWORD`、`REDIS_PASSWORD`、`XXL_JOB_ACCESS_TOKEN`、`ES_APP_PASSWORD` 和 Nacos 管理员密码（该文件不进 Git）。抓 SEC 公告需要在 `.env` 里设置 `SEC_USER_AGENT`（名字和联系邮箱，SEC 的要求）。
    首次部署 XXL-JOB 时在服务器上执行 `bash scripts/xxl-job/init_db.sh` 建库；首次部署 RocketMQ 后执行 `bash scripts/rocketmq/create_topics.sh` 建 Topic（Broker 关闭了自动创建）。
-4. **启动应用**（工作目录是 `stock-app/`）：
+4. **构建并启动应用**：第 5 阶段起是 Maven 多模块（根目录 `pom.xml` 管理版本，`stock-common` 是公共代码），先在根目录安装一次，再在 `stock-app/` 启动（IDEA 里打开根目录的 `pom.xml`，运行配置的工作目录仍是 `stock-app/`）：
+   ```powershell
+   mvn install -DskipTests
+   ```
    ```powershell
    cd stock-app; mvn spring-boot:run
    ```
+   没开隧道或不想注册到 Nacos 时，设环境变量 `NACOS_ENABLED=false`。
    Flyway 自动建表，启动时把 `application.yml` 中的股票池写入 `stock` 表。
 
 ## 接口
@@ -304,13 +308,24 @@ filingSyncJob / POST /api/filings/sync
 
 故障演练（ES 宕机、向量模型和大模型不可用、错误引用、切换别名、重复同步）的过程和结果见 [面试问答第 7 节](docs/interview/phase4.md#7-故障演练)。
 
+## 阶段 5：拆微服务、网关、部署（进行中）
+
+计划拆成 collect / market / backtest / filing 四个服务加 Spring Cloud Gateway，用 Spring Cloud Alibaba（Nacos 注册和配置、OpenFeign、Sentinel）。每张表只归一个服务写：回测读行情改成调接口，采集写完改成发消息通知行情服务。拆分方案和理由见[面试问答](docs/interview/phase5.md)。
+
+已完成：
+- Maven 多模块：根目录父工程统一版本，公共代码抽到 `stock-common`。导入 Spring Cloud Alibaba BOM 会把 `rocketmq-client` 从 5.3.2 降到 5.3.1、换掉 fastjson 和 guava 的版本，已在父工程里钉回（`mvn dependency:list` 对比，改造前后只差 stock-common 一项）。
+- R730 上部署 Nacos 3.0.3（单机、内置存储、开启鉴权），端口 23848 / 24848 / 23849，只绑 127.0.0.1。
+- `stock-app` 接入 Nacos 注册（`NACOS_ENABLED=false` 可关闭）。
+
 ## 目录
 
 ```
-docker-compose.yml        MySQL + Redis + XXL-JOB 调度中心 + RocketMQ + ES + Kibana + 采集服务（部署在 R730）
+pom.xml                   父工程：模块列表，统一管理 Spring Boot / Spring Cloud / Spring Cloud Alibaba 和各依赖的版本
+docker-compose.yml        MySQL + Redis + XXL-JOB 调度中心 + RocketMQ + ES + Kibana + Nacos + 采集服务（部署在 R730）
 rocketmq-conf/            Broker 配置
 collector-py/             Python 采集服务（FastAPI + yfinance + AKShare；sec.py 抓 SEC 公告）
-stock-app/                Spring Boot 应用
+stock-common/             公共代码（统一响应、错误码、全局异常处理、美东交易日时钟、价格计算），各服务共用
+stock-app/                Spring Boot 应用（第 5 阶段逐步拆成多个服务）
   datasource/             MarketDataSource 接口、HTTP 实现、主备切换、限流
   collect/                采集调度、写库、分布式锁
   market/                 实体、Mapper、查询服务和接口
