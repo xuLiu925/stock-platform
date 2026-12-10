@@ -1,0 +1,59 @@
+# 持续集成：每次推送 / PR 编译并跑全部单元测试，再验证每个服务的 Docker 镜像能构建出来。
+# 不做自动部署：服务器 R730 没有公网 IP（只在 Tailscale 内网），GitHub 的机器连不到它；
+# 部署由开发电脑执行 scripts/deploy_apps.sh（见 README “部署”）。
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+      # 单元测试都不依赖中间件（Feign、MQ、数据库都用 mock）；网关测试关掉了 Nacos 和 Sentinel 数据源
+      - name: Build and test
+        run: mvn -B verify
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: "**/target/surefire-reports/"
+          retention-days: 7
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [gateway, stock-app, filing-service, backtest-service, collect-service]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      # 只构建不推送：镜像在 R730 上由部署脚本构建。要推到镜像仓库时把 push 改成 true 并加登录步骤
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          build-args: MODULE=${{ matrix.module }}
+          tags: stock-platform/${{ matrix.module }}:${{ github.sha }}
+          push: false
+          cache-from: type=gha,scope=${{ matrix.module }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.module }}

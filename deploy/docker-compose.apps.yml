@@ -1,0 +1,114 @@
+# Java 服务在 R730 上的容器化部署（和中间件的 docker-compose.yml 分开：中间件很少变，应用每次发版都要重建）。
+# 由 scripts/deploy_apps.sh 同步代码后在 R730 上执行：
+#   docker compose -p stock-platform-apps -f deploy/docker-compose.apps.yml --env-file /data/stock-platform/.env up -d --build
+#
+# 为什么用 host 网络：RocketMQ Broker 向 NameServer 注册的地址是 127.0.0.1:23911（为了开发电脑经隧道访问），
+# 客户端会去连这个地址；容器用 bridge 网络时 127.0.0.1 是容器自己，连不上。host 网络下各服务和开发电脑上一样，
+# 用 127.0.0.1:23xxx 访问中间件。HTTP 端口都用 SERVER_ADDRESS 绑定 127.0.0.1，不对外。
+#
+# 和开发电脑上跑的实例隔离：注册到 Nacos 的命名空间 r730（开发电脑用默认的 public），互相发现不到。
+# 密钥只从 .env 里取需要的几个，不把整个 .env 塞进容器。
+
+x-common: &common
+  network_mode: host
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "3" }
+
+x-env: &env
+  SERVER_ADDRESS: 127.0.0.1
+  NACOS_PASSWORD: ${NACOS_PASSWORD:?在 .env 里设置 NACOS_PASSWORD（Nacos 控制台 nacos 账号的密码）}
+  SPRING_CLOUD_NACOS_DISCOVERY_NAMESPACE: r730
+
+services:
+  gateway:
+    <<: *common
+    build: { context: .., args: { MODULE: gateway } }
+    image: stock-platform/gateway:latest
+    mem_limit: 768m
+    environment:
+      <<: *env
+      SERVER_PORT: 23080
+      JAVA_OPTS: -Xmx384m -XX:+ExitOnOutOfMemoryError
+      GATEWAY_JWT_SECRET: ${GATEWAY_JWT_SECRET:?在 .env 里设置 GATEWAY_JWT_SECRET（至少 32 个字符）}
+      SPRING_CLOUD_SENTINEL_TRANSPORT_PORT: 23719
+    # 镜像里不一定有 curl，用 bash 的 /dev/tcp 发一个最简单的 HTTP 请求，响应里有 UP 就算健康
+    healthcheck: &health
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/23080 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 60s
+
+  stock-app:
+    <<: *common
+    build: { context: .., args: { MODULE: stock-app } }
+    image: stock-platform/stock-app:latest
+    mem_limit: 1g
+    environment:
+      <<: *env
+      SERVER_PORT: 23081
+      JAVA_OPTS: -Xmx512m -XX:+ExitOnOutOfMemoryError
+      DB_PASSWORD: ${MYSQL_PASSWORD}
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/23081 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
+
+  filing-service:
+    <<: *common
+    build: { context: .., args: { MODULE: filing-service } }
+    image: stock-platform/filing-service:latest
+    mem_limit: 1g
+    depends_on: { stock-app: { condition: service_healthy } }
+    environment:
+      <<: *env
+      SERVER_PORT: 23082
+      JAVA_OPTS: -Xmx512m -XX:+ExitOnOutOfMemoryError
+      DB_PASSWORD: ${MYSQL_PASSWORD}
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      ES_APP_PASSWORD: ${ES_APP_PASSWORD}
+      # 服务器上直接访问共用的 Ollama（开发电脑经隧道 23434）
+      STOCK_RAG_OLLAMABASEURL: http://127.0.0.1:11434
+      XXL_JOB_ACCESS_TOKEN: ${XXL_JOB_ACCESS_TOKEN}
+      XXL_JOB_PORT: 23998
+      XXL_JOB_ADDRESS: http://127.0.0.1:23998
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/23082 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
+
+  backtest-service:
+    <<: *common
+    build: { context: .., args: { MODULE: backtest-service } }
+    image: stock-platform/backtest-service:latest
+    mem_limit: 1g
+    depends_on: { stock-app: { condition: service_healthy } }
+    environment:
+      <<: *env
+      SERVER_PORT: 23083
+      JAVA_OPTS: -Xmx512m -XX:+ExitOnOutOfMemoryError
+      DB_PASSWORD: ${MYSQL_PASSWORD}
+      SPRING_CLOUD_SENTINEL_TRANSPORT_PORT: 23721
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/23083 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
+
+  collect-service:
+    <<: *common
+    build: { context: .., args: { MODULE: collect-service } }
+    image: stock-platform/collect-service:latest
+    mem_limit: 768m
+    depends_on: { stock-app: { condition: service_healthy } }
+    environment:
+      <<: *env
+      SERVER_PORT: 23084
+      JAVA_OPTS: -Xmx384m -XX:+ExitOnOutOfMemoryError
+      DB_PASSWORD: ${MYSQL_PASSWORD}
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      XXL_JOB_ACCESS_TOKEN: ${XXL_JOB_ACCESS_TOKEN}
+      XXL_JOB_PORT: 23997
+      XXL_JOB_ADDRESS: http://127.0.0.1:23997
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/23084 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]

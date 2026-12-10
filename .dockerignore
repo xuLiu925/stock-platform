@@ -1,0 +1,17 @@
+# 构建上下文里不要带密钥和本地产物
+**/application-local.yml
+**/target/
+**/logs/
+.env
+.git/
+.idea/
+CLAUDE.local.md
+scripts/.r730_host
+# 数据目录（在 R730 上构建时，这些目录和代码在同一个文件夹里）
+mysql/
+redis/
+rocketmq/
+elasticsearch/
+nacos/
+collector-py/
+docs/
