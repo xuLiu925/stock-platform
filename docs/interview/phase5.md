@@ -334,7 +334,12 @@ stock-app 的 V3~V5 随服务拆走了，历史表里还有记录。我当时配
 
 **坑 2：只监听 127.0.0.1 的约定被两个组件打破**
 部署后用 `ss -ltn` 检查，HTTP 端口都是 127.0.0.1，但 Sentinel 的命令端口和 XXL-JOB 执行器端口是 `*`。从开发电脑经 Tailscale 一试，两个都能连上：Sentinel 命令端口没有认证，能直接改限流规则；XXL-JOB 执行器有访问令牌。看字节码确认两者都不支持指定监听地址（Sentinel 是 `new ServerSocket(port, backlog)`，XXL-JOB 是 Netty 的 `bind(port)`）。
-处理：Sentinel 的规则本来就从 Nacos 读，用不到命令端口，直接排除 `sentinel-transport-simple-http` 依赖，端口消失，限流仍然生效（实测第 5 次问答请求返回 429）。XXL-JOB 执行器必须有端口（调度中心要回调），只能靠主机防火墙拦外部连接。教训：配置文件里写的“只监听本机”要部署后用 `ss` 和外部连接实际验证。
+处理：Sentinel 的规则本来就从 Nacos 读，用不到命令端口，直接排除 `sentinel-transport-simple-http` 依赖，端口消失，限流仍然生效（实测第 5 次问答请求返回 429）。XXL-JOB 执行器必须有端口（调度中心要回调），只能靠主机防火墙拦外部连接。
+第一次加的 `ufw deny 23997:23998/tcp` 没用：`iptables -L INPUT` 一看，第 1 条是 Tailscale 自己的 `ts-input` 链，对从 `tailscale0` 进来的流量直接 ACCEPT，ufw 的规则排在后面轮不到（局域网一直是挡住的，因为 INPUT 默认 DROP、ufw 只放行 SSH 和 443）。最后在 `raw` 表的 PREROUTING 里丢弃这两个端口的 Tailscale 流量：raw 表在 filter 表（`ts-input` 所在）之前处理，tailscaled 也不管它，重启不会被冲掉。实测外部连接超时，本机访问和调度中心的注册都正常。
+教训：配置文件里写的“只监听本机”、防火墙里加的规则，都要部署后用 `ss` 和从外部实际连接来验证；多个组件都改 iptables 时（Docker、Tailscale、ufw），要看清楚链的先后顺序。
+
+**Q：iptables 的几张表和处理顺序？**
+进入本机的包依次经过 raw（PREROUTING，最早，常用来跳过连接跟踪或尽早丢包）→ mangle → nat（PREROUTING，目的地址转换）→ 路由判断 → mangle / filter（INPUT）。同一个链里规则从上到下匹配，命中 ACCEPT / DROP 就结束。所以谁的规则先插入、插在第几条，决定了谁说了算。
 
 **演练：停掉一个网关**
 在 R730 上以约每秒 20 个请求访问 Nginx，3 秒后 `docker stop` 一个网关（SIGTERM，优雅停机 2.5 秒）：300 个请求全部成功，Nginx 记了 53 次连接失败，都换到另一个网关重试成功了。网关重新启动后自动回到 upstream（被摘掉 10 秒后 Nginx 会再试）。

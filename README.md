@@ -452,7 +452,7 @@ scripts/eval/             RAG 评测集（rag_eval_set.json）、评测脚本（
 - 服务被强制停止（没有从 Nacos 注销）后的十几秒里，网关仍会把请求转给已停止的实例，返回 500（连接被拒绝）。实测于重启 alert-service 时。
 - 价格提醒的行情是模拟的随机游走，不是真实行情；Kafka 单节点、1 副本、没开认证（只监听 127.0.0.1）。提醒规则缓存每 5 秒刷新，其他实例新建的提醒最多晚 5 秒生效。
 - 两个网关实例各自在内存里计数限流，实际放行量约为配置值的 2 倍（集群限流要部署 Sentinel Token Server）。
-- 容器部署（`deploy/docker-compose.apps.yml`）用 host 网络：XXL-JOB 执行器（23997、23998）只能监听所有网卡，部署后实测经 Tailscale 能连上（有访问令牌保护），需要在服务器上加防火墙规则（见“需要手动完成”）。Sentinel 的命令端口同样监听所有网卡且没有认证，已经去掉（不引入 `sentinel-transport-simple-http`，规则只从 Nacos 读）。CI 不自动部署（服务器没有公网 IP）。
+- 容器部署（`deploy/docker-compose.apps.yml`）用 host 网络：XXL-JOB 执行器（23997、23998）只能监听所有网卡，部署后实测经 Tailscale 能连上（有访问令牌保护）。局域网一直是挡住的（ufw 默认拒绝），但 Tailscale 的 `ts-input` 链排在 ufw 前面、放行所有经 `tailscale0` 进来的连接，所以 ufw 规则对 Tailscale 无效；改为在 `raw` 表 PREROUTING 丢弃这两个端口的 Tailscale 流量，实测外部超时、本机调度正常。Sentinel 的命令端口同样监听所有网卡且没有认证，已经去掉（不引入 `sentinel-transport-simple-http`，规则只从 Nacos 读）。CI 不自动部署（服务器没有公网 IP）。
 - XXL-JOB 失败告警还没配邮件。
 - RocketMQ 单 NameServer、单 Broker，没有开 ACL（只监听 127.0.0.1）；异步刷盘，断电可能丢最近的消息，没有“超时未完成任务”的补偿扫描。
 - 回测只做多、日线级别，不考虑停牌和涨跌停，没有仓位管理和再平衡。
@@ -470,7 +470,7 @@ scripts/eval/             RAG 评测集（rag_eval_set.json）、评测脚本（
 
 ## 需要手动完成
 
-0. **挡住 XXL-JOB 执行器端口**（需要 sudo）：在 R730 上执行 `sudo ufw insert 1 deny 23997:23998/tcp`。规则只拦外部来的连接，本机回环（调度中心回调执行器）不受影响；执行后从开发电脑 `curl -m 4 http://<r730>:23997/` 应该超时。
+0. **XXL-JOB 执行器端口的拦截规则要持久化**（需要 sudo，2026-12-10 已临时生效）：把 `-A PREROUTING -i tailscale0 -p tcp --dport 23997:23998 -j DROP` 作为 `*raw ... COMMIT` 段追加到 `/etc/ufw/before.rules` 和 `before6.rules` 末尾，开机时由 ufw 加载。验证：从开发电脑 `curl -m 4 http://<r730>:23997/` 应该超时。
 0. **服务器上已经跑着容器时在本地开发**：本地启动的服务设 `XXL_JOB_ENABLED=false`、`STOCK_ALERT_SIMULATOR_ENABLED=false`，避免和服务器上的实例抢采集任务、重复推行情；本地实例注册在 Nacos 的 public 命名空间，和服务器上的 r730 互相发现不到。发版：`bash scripts/deploy_apps.sh --up [服务名…]`。
 1. **修改 XXL-JOB 调度中心默认密码**：打开 <http://127.0.0.1:28080>，用 `admin` / `123456` 登录后立即修改（右上角“修改密码”）。
 2. 在 R730 上执行 `crontab -e`，加入一行（每天 02:40 UTC 备份）：
