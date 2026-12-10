@@ -22,6 +22,8 @@
         <module>stock-common</module>
         <module>stock-app</module>
         <module>filing-service</module>
+        <module>backtest-service</module>
+        <module>collect-service</module>
     </modules>
 
     <properties>

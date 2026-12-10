@@ -1,0 +1,19 @@
+[
+  {
+    "resource": "market-series",
+    "grade": 0,
+    "count": 2000,
+    "slowRatioThreshold": 0.5,
+    "minRequestAmount": 5,
+    "statIntervalMs": 10000,
+    "timeWindow": 30
+  },
+  {
+    "resource": "market-series",
+    "grade": 1,
+    "count": 0.5,
+    "minRequestAmount": 5,
+    "statIntervalMs": 10000,
+    "timeWindow": 30
+  }
+]

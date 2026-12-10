@@ -6,6 +6,8 @@ import org.springframework.http.HttpStatus;
 @Getter
 public enum ErrorCode {
     BAD_REQUEST(40000, HttpStatus.BAD_REQUEST),
+    UNAUTHORIZED(40100, HttpStatus.UNAUTHORIZED),
+    FORBIDDEN(40300, HttpStatus.FORBIDDEN),
     STOCK_NOT_FOUND(40400, HttpStatus.NOT_FOUND),
     BATCH_NOT_FOUND(40401, HttpStatus.NOT_FOUND),
     BACKTEST_NOT_FOUND(40402, HttpStatus.NOT_FOUND),

@@ -8,7 +8,6 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
 import java.time.Duration;
-import java.time.LocalDate;
 import java.util.List;
 
 /**
@@ -16,29 +15,12 @@ import java.util.List;
  */
 @Validated
 @ConfigurationProperties(prefix = "stock")
-public record StockProperties(@Valid @NotNull Collector collector,
-                              @Valid @NotNull Collect collect,
+public record StockProperties(@Valid @NotNull Ingest ingest,
                               @Valid @NotNull Cache cache,
-                              @Valid @NotNull Backtest backtest,
                               @Valid @NotEmpty List<PoolItem> pool) {
 
-    public record Collector(@NotBlank String baseUrl,
-                            @NotBlank String primarySource,
-                            String fallbackSource,
-                            @NotNull Duration connectTimeout,
-                            @NotNull Duration readTimeout,
-                            @NotNull Duration minInterval,
-                            int maxAttempts,
-                            @NotNull Duration backoffBase,
-                            @NotNull Duration rateLimitedBackoff) {
-    }
-
-    public record Collect(@NotNull LocalDate defaultStart,
-                          int batchSize,
-                          @Valid @NotNull Executor executor) {
-    }
-
-    public record Executor(int coreSize, int maxSize, int queueCapacity) {
+    /** @param batchSize 写日线时每条 upsert 语句的行数（避免单条 SQL 超过 max_allowed_packet） */
+    public record Ingest(int batchSize) {
     }
 
     /**
@@ -60,26 +42,6 @@ public record StockProperties(@Valid @NotNull Collector collector,
                         int watchlistMax,
                         @NotNull Duration rankTtl) {
     }
-
-    /**
-     * @param maxSymbols          一个回测任务最多几只股票
-     * @param earliestStart       最早可回测日期（数据从这天开始）
-     * @param runningLease        任务 RUNNING 超过这个时间视为执行者已挂，可以被重新领取
-     * @param maxTradesStored     报告里最多保存多少条成交明细
-     * @param localTxFault        故障演练：本地事务（插入任务）前后故意停顿，用来在半消息已发出时杀进程
-     * @param localTxFaultDelay   上面停顿的时长
-     * @param executor            单个任务内多只股票并行计算的线程池
-     */
-    public record Backtest(int maxSymbols,
-                           @NotNull LocalDate earliestStart,
-                           @NotNull Duration runningLease,
-                           int maxTradesStored,
-                           @NotNull LocalTxFault localTxFault,
-                           @NotNull Duration localTxFaultDelay,
-                           @Valid @NotNull Executor executor) {
-    }
-
-    public enum LocalTxFault { NONE, DELAY_BEFORE_INSERT, DELAY_AFTER_INSERT }
 
     public record PoolItem(@NotBlank String symbol, @NotBlank String name, @NotBlank String exchange) {
     }

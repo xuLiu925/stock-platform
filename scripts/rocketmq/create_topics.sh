@@ -21,4 +21,8 @@ admin updateTopic -c DefaultCluster -t %DLQ%backtest-consumer -r 1 -w 1 -p 6
 admin updateTopic -c DefaultCluster -t filing-index -r 4 -w 4 -a +message.type=NORMAL
 admin updateTopic -c DefaultCluster -t %DLQ%filing-indexer -r 1 -w 1 -p 6
 
-admin topicList | grep -E 'backtest|filing' || true
+# 行情数据（第 5 阶段，采集服务 → 行情服务）：普通消息，一只股票一条。写入是 upsert，重复消费无害
+admin updateTopic -c DefaultCluster -t market-data -r 4 -w 4 -a +message.type=NORMAL
+admin updateTopic -c DefaultCluster -t %DLQ%market-data-consumer -r 1 -w 1 -p 6
+
+admin topicList | grep -E 'backtest|filing|market' || true

@@ -6,13 +6,15 @@
 elapsedMs 是服务端记录的回测计算耗时（加载数据 + 计算 + 组装报告），不含排队时间。
 """
 import argparse
+import os
 import json
 import statistics
 import time
 import urllib.request
 import uuid
 
-BASE = "http://127.0.0.1:8080/api/backtests"
+# 回测服务拆出后在 8083；加网关后可以用环境变量指向网关
+BASE = os.environ.get("BACKTEST_BASE", "http://127.0.0.1:8083/api/backtests")
 SYMBOLS = ["AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "META", "TSLA", "BRK.B", "JPM", "V",
            "JNJ", "WMT", "XOM", "KO", "PG", "NFLX", "AMD", "INTC", "DIS", "PFE"]
 

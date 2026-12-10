@@ -1,0 +1,99 @@
+server:
+  port: 8083
+
+# 回测服务（从单体拆出）。中间件都在 R730 上经 SSH 隧道访问；
+# 密码放 backtest-service/application-local.yml（不进 Git，格式同 stock-app/application-local.example.yml，只需要数据库和 Nacos 密码）
+spring:
+  application:
+    name: backtest-service
+  config:
+    import: optional:file:./application-local.yml
+  datasource:
+    # 和单体共用一个 MySQL 实例和库，但只读写自己的 backtest_task、backtest_report 两张表；日线通过行情服务的接口获取
+    url: jdbc:mysql://127.0.0.1:23306/stock?characterEncoding=utf8&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&useSSL=false&allowPublicKeyRetrieval=true
+    username: stock
+    password: ${DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: 10
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    # 自己的历史表；库里已有单体的表，基线设为 0 让 V1 仍会执行（IF NOT EXISTS，已有的表不受影响）
+    table: flyway_schema_history_backtest
+    baseline-on-migrate: true
+    baseline-version: 0
+  jackson:
+    time-zone: UTC
+  cloud:
+    nacos:
+      server-addr: 127.0.0.1:23848
+      username: nacos
+      password: ${NACOS_PASSWORD:}
+      discovery:
+        enabled: ${NACOS_ENABLED:true}
+        ip: 127.0.0.1
+    # Sentinel 熔断规则从 Nacos 配置中心读（Data ID backtest-degrade-rules，见 scripts/nacos/）。
+    # 默认还会给每个 Web 接口建资源做统计，这里只用熔断，关掉 Web 埋点
+    sentinel:
+      eager: true
+      filter:
+        enabled: false
+      transport:
+        port: 8721
+      datasource:
+        degrade:
+          nacos:
+            server-addr: ${spring.cloud.nacos.server-addr}
+            username: ${spring.cloud.nacos.username}
+            password: ${spring.cloud.nacos.password}
+            data-id: backtest-degrade-rules
+            group-id: SENTINEL_GROUP
+            data-type: json
+            rule-type: degrade
+    openfeign:
+      client:
+        config:
+          # 调行情服务取日线：连接 2 秒、读 10 秒（20 只股票 10 年日线一次几十 KB，正常几十毫秒）
+          default:
+            connect-timeout: 2000
+            read-timeout: 10000
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+    db-config:
+      id-type: auto
+
+stock:
+  # 行情服务在 Nacos 里的服务名（现在行情还在单体 stock-app 里）
+  services:
+    market: stock-app
+  backtest:
+    max-symbols: 20
+    earliest-start: 2015-01-01
+    # 回测一般几秒内完成；RUNNING 超过 60 秒视为执行者已挂，重投的消息可以接手
+    running-lease: 60s
+    max-trades-stored: 500
+    # 故障演练开关，平时保持关闭
+    fault-strategy-enabled: false
+    local-tx-fault: NONE
+    local-tx-fault-delay: 20s
+    executor:
+      core-size: 4
+      max-size: 4
+      queue-capacity: 200
+
+# RocketMQ 在 R730，经 SSH 隧道 -L 23876（NameServer）-L 23911/-L 23909（Broker）访问。
+# 生产者组、消费者组、Topic 都和单体时一样：事务消息的回查按生产者组找实例，未消费的消息按消费者组继续消费
+rocketmq:
+  name-server: 127.0.0.1:23876
+  producer:
+    group: backtest-producer
+    send-message-timeout: 3000
+    retry-times-when-send-failed: 1
+
+logging:
+  level:
+    com.example.stock: info
