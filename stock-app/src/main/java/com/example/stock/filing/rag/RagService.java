@@ -100,6 +100,19 @@ public class RagService {
         }
     }
 
+    /**
+     * 只检索、不回答，给评测脚本用：返回融合后的全文和各路名次。
+     * 改写也要调大模型，所以同样占一个并发名额。
+     */
+    public HybridRetriever.Retrieval retrieve(String question, SearchFilter filter, int topK, boolean rewrite) {
+        acquire();
+        try {
+            return retriever.retrieve(question, filter, topK, rewrite);
+        } finally {
+            permits.release();
+        }
+    }
+
     /** 流式回答的回调：先推资料列表，再逐段推回答，最后推校验后的完整结果 */
     public interface StreamSink {
         void sources(List<Source> sources, String mode);

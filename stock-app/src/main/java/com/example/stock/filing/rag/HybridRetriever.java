@@ -49,11 +49,16 @@ public class HybridRetriever {
     }
 
     public Retrieval retrieve(String question, SearchFilter filter) {
+        return retrieve(question, filter, props.rag().topK(), props.rag().rewriteEnabled());
+    }
+
+    /** topK、是否改写可以按请求指定：评测时取全部候选（算各路召回），并对比改写开关 */
+    public Retrieval retrieve(String question, SearchFilter filter, int topK, boolean rewrite) {
         int candidates = props.rag().candidates();
         List<Query> filters = filter.toQueries();
 
         long t0 = System.currentTimeMillis();
-        Optional<String> keywords = props.rag().rewriteEnabled() ? rewriter.rewrite(question) : Optional.empty();
+        Optional<String> keywords = rewrite ? rewriter.rewrite(question) : Optional.empty();
         long rewriteMs = System.currentTimeMillis() - t0;
         String searchQuery = keywords.orElse(question);
 
@@ -85,7 +90,7 @@ public class HybridRetriever {
         }
         long searchMs = System.currentTimeMillis() - t2;
 
-        List<RetrievedChunk> fused = fuseAll(bm25, knn, props.rag().topK());
+        List<RetrievedChunk> fused = fuseAll(bm25, knn, topK);
         String mode = vectors.isEmpty() ? "keyword_only" : "hybrid";
         return new Retrieval(fused, mode, searchQuery, rewriteMs, embedMs, searchMs);
     }

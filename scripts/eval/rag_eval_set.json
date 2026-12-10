@@ -1,0 +1,834 @@
+{
+ "version": 2,
+ "created": "2026-12-10",
+ "note": "每题的 gold 是能回答问题的原文段落：同一只股票下，满足任一条目（form、filing_date 可省略；contains 里的字符串全部出现，忽略大小写和空白）的块都算命中。不用 chunk_id，是因为改切块规则后块号会变，按原文内容判断，重建索引后评测集仍然有效。answer_any 是回答里出现其中任一字符串就算答对（比较前去掉逗号和空格）。expect_not_found=true 表示公告里没有答案，期望回答“公告中没有找到相关信息”。所有题目的答案都人工在 ES 原文里核对过。",
+ "questions": [
+  {
+   "id": "nvda-rev",
+   "symbol": "NVDA",
+   "lang": "zh",
+   "type": "table",
+   "question": "英伟达 2026 财年的总营收是多少？",
+   "gold": [
+    {
+     "form": "10-K",
+     "filing_date": "2026-02-25",
+     "contains": [
+      "215,938"
+     ]
+    },
+    {
+     "form": "10-K",
+     "filing_date": "2026-02-25",
+     "contains": [
+      "$215.9 billion"
+     ]
+    }
+   ],
+   "answer_any": [
+    "215.9",
+    "215938",
+    "2159"
+   ]
+  },
+  {
+   "id": "nvda-dc-growth",
+   "symbol": "NVDA",
+   "lang": "en",
+   "type": "text",
+   "question": "By what percentage did NVIDIA's Data Center revenue grow in fiscal year 2026?",
+   "gold": [
+    {
+     "form": "10-K",
+     "filing_date": "2026-02-25",
+     "contains": [
+      "Data Center revenue for fiscal year 2026 was up 68%"
+     ]
+    }
+   ],
+   "answer_any": [
+    "68%"
+   ]
+  },
+  {
+   "id": "nvda-ceo",
+   "symbol": "NVDA",
+   "lang": "zh",
+   "type": "event",
+   "question": "英伟达现在的 CEO 是谁？",
+   "gold": [
+    {
+     "form": "8-K",
+     "filing_date": "2026-11-12",
+     "contains": [
+      "interim Chief Executive Officer",
+      "Kress"
+     ]
+    },
+    {
+     "form": "8-K",
+     "filing_date": "2026-11-17",
+     "contains": [
+      "Kress",
+      "interim Chief Executive Officer"
+     ]
+    }
+   ],
+   "answer_any": [
+    "Kress",
+    "克雷斯"
+   ]
+  },
+  {
+   "id": "nvda-export",
+   "symbol": "NVDA",
+   "lang": "en",
+   "type": "text",
+   "question": "Which NVIDIA products became subject to the export licensing requirements announced in October 2023?",
+   "gold": [
+    {
+     "contains": [
+      "October 2023",
+      "licensing requirements",
+      "H100"
+     ]
+    }
+   ],
+   "answer_any": [
+    "H100",
+    "A100"
+   ]
+  },
+  {
+   "id": "msft-azure",
+   "symbol": "MSFT",
+   "lang": "zh",
+   "type": "text",
+   "question": "微软 2026 财年 Azure 和其他云服务的收入增长了多少？",
+   "gold": [
+    {
+     "form": "10-K",
+     "filing_date": "2026-07-29",
+     "contains": [
+      "Azure and other cloud services revenue increased 41%"
+     ]
+    },
+    {
+     "form": "10-K",
+     "filing_date": "2026-07-29",
+     "contains": [
+      "Azure and other cloud services revenue grew 41%"
+     ]
+    }
+   ],
+   "answer_any": [
+    "41%"
+   ]
+  },
+  {
+   "id": "msft-rpo",
+   "symbol": "MSFT",
+   "lang": "en",
+   "type": "text",
+   "question": "What was Microsoft's commercial remaining performance obligation at the end of fiscal year 2026?",
+   "gold": [
+    {
+     "contains": [
+      "Commercial remaining performance obligation increased 84% to $678 billion"
+     ]
+    },
+    {
+     "contains": [
+      "commercial portion of revenue was $678 billion"
+     ]
+    }
+   ],
+   "answer_any": [
+    "678"
+   ]
+  },
+  {
+   "id": "msft-dividend",
+   "symbol": "MSFT",
+   "lang": "zh",
+   "type": "table",
+   "question": "微软 2026 财年合计每股派发了多少股息？",
+   "gold": [
+    {
+     "contains": [
+      "Dividend Per Share",
+      "3.64"
+     ]
+    },
+    {
+     "contains": [
+      "cash dividends declared per common share | 3.64"
+     ]
+    }
+   ],
+   "answer_any": [
+    "3.64"
+   ]
+  },
+  {
+   "id": "amzn-aws",
+   "symbol": "AMZN",
+   "lang": "zh",
+   "type": "table",
+   "question": "亚马逊 2025 年 AWS 分部的净销售额是多少？",
+   "gold": [
+    {
+     "form": "10-K",
+     "filing_date": "2026-02-06",
+     "contains": [
+      "AWS",
+      "128,725"
+     ]
+    },
+    {
+     "contains": [
+      "AWS net sales",
+      "128,725"
+     ]
+    }
+   ],
+   "answer_any": [
+    "128725",
+    "1287",
+    "128.7"
+   ]
+  },
+  {
+   "id": "amzn-intl-share",
+   "symbol": "AMZN",
+   "lang": "en",
+   "type": "text",
+   "question": "What share of Amazon's consolidated revenues came from the International segment in 2025?",
+   "gold": [
+    {
+     "form": "10-K",
+     "filing_date": "2026-02-06",
+     "contains": [
+      "International segment accounted for 23%"
+     ]
+    }
+   ],
+   "answer_any": [
+    "23%"
+   ]
+  },
+  {
+   "id": "aapl-china",
+   "symbol": "AAPL",
+   "lang": "zh",
+   "type": "table",
+   "question": "苹果 2026 财年大中华区的净销售额是多少？",
+   "gold": [
+    {
+     "form": "10-K",
+     "filing_date": "2026-11-03",
+     "contains": [
+      "Greater China | 82,378"
+     ]
+    },
+    {
+     "contains": [
+      "Greater China",
+      "82,378"
+     ]
+    },
+    {
+     "form": "10-K",
+     "filing_date": "2026-11-03",
+     "contains": [
+      "China (1) | 82,378"
+     ]
+    }
+   ],
+   "answer_any": [
+    "82378",
+    "823.78",
+    "823.8",
+    "82.4"
+   ]
+  },
+  {
+   "id": "aapl-buyback",
+   "symbol": "AAPL",
+   "lang": "zh",
+   "type": "text",
+   "question": "苹果 2026 财年回购了多少股普通股？",
+   "gold": [
+    {
+     "form": "10-K",
+     "filing_date": "2026-11-03",
+     "contains": [
+      "repurchased 297 million shares"
+     ]
+    }
+   ],
+   "answer_any": [
+    "297",
+    "2.97"
+   ]
+  },
+  {
+   "id": "aapl-new-ceo",
+   "symbol": "AAPL",
+   "lang": "en",
+   "type": "event",
+   "question": "Who was appointed as Apple's new CEO, and when did it take effect?",
+   "gold": [
+    {
+     "form": "8-K",
+     "filing_date": "2026-04-20",
+     "contains": [
+      "John Ternus",
+      "Chief Executive Officer"
+     ]
+    }
+   ],
+   "answer_any": [
+    "Ternus"
+   ]
+  },
+  {
+   "id": "tsla-auto-rev",
+   "symbol": "TSLA",
+   "lang": "zh",
+   "type": "table",
+   "question": "特斯拉 2025 年汽车业务总收入是多少？",
+   "gold": [
+    {
+     "form": "10-K",
+     "filing_date": "2026-01-29",
+     "contains": [
+      "Total automotive revenues | 69,526"
+     ]
+    }
+   ],
+   "answer_any": [
+    "69526",
+    "695.26",
+    "695.3",
+    "69.5"
+   ]
+  },
+  {
+   "id": "tsla-tariff",
+   "symbol": "TSLA",
+   "lang": "zh",
+   "type": "text",
+   "question": "特斯拉最新一期 10-Q 里，关税会怎样影响储能业务的成本？",
+   "gold": [
+    {
+     "form": "10-Q",
+     "filing_date": "2026-10-22",
+     "contains": [
+      "tariffs",
+      "battery cell expenses"
+     ]
+    }
+   ],
+   "answer_any": [
+    "电池",
+    "battery"
+   ]
+  },
+  {
+   "id": "meta-dap",
+   "symbol": "META",
+   "lang": "zh",
+   "type": "text",
+   "question": "Meta 2026 年 9 月的日活跃人数（DAP）是多少？",
+   "gold": [
+    {
+     "form": "10-Q",
+     "filing_date": "2026-10-22",
+     "contains": [
+      "3.64 billion"
+     ]
+    }
+   ],
+   "answer_any": [
+    "3.64",
+    "36.4"
+   ]
+  },
+  {
+   "id": "meta-headcount",
+   "symbol": "META",
+   "lang": "en",
+   "type": "text",
+   "question": "What was Meta's headcount as of September 30, 2026?",
+   "gold": [
+    {
+     "form": "10-Q",
+     "filing_date": "2026-10-22",
+     "contains": [
+      "Headcount was 66,775"
+     ]
+    }
+   ],
+   "answer_any": [
+    "66775"
+   ]
+  },
+  {
+   "id": "googl-cloud",
+   "symbol": "GOOGL",
+   "lang": "en",
+   "type": "text",
+   "question": "How much did Google Cloud revenues increase in the three months ended June 30, 2026 compared with a year earlier?",
+   "gold": [
+    {
+     "form": "10-Q",
+     "filing_date": "2026-07-23",
+     "contains": [
+      "Google Cloud revenues increased $11.1 billion"
+     ]
+    },
+    {
+     "form": "10-Q",
+     "filing_date": "2026-07-23",
+     "contains": [
+      "Google Cloud revenues of $11.1 billion"
+     ]
+    }
+   ],
+   "answer_any": [
+    "11.1",
+    "111"
+   ]
+  },
+  {
+   "id": "ko-unit-cases",
+   "symbol": "KO",
+   "lang": "zh",
+   "type": "text",
+   "question": "可口可乐系统 2025 年一共卖出了多少标准箱（unit cases）产品？",
+   "gold": [
+    {
+     "form": "10-K",
+     "filing_date": "2026-02-20",
+     "contains": [
+      "33.8 billion",
+      "unit cases"
+     ]
+    }
+   ],
+   "answer_any": [
+    "33.8",
+    "338"
+   ]
+  },
+  {
+   "id": "jnj-im-sales",
+   "symbol": "JNJ",
+   "lang": "en",
+   "type": "text",
+   "question": "What were Johnson & Johnson's Innovative Medicine segment sales in 2025?",
+   "gold": [
+    {
+     "form": "10-K",
+     "filing_date": "2026-02-11",
+     "contains": [
+      "Innovative Medicine segment sales in 2025 were $60.4 billion"
+     ]
+    }
+   ],
+   "answer_any": [
+    "60.4",
+    "604"
+   ]
+  },
+  {
+   "id": "pg-sales",
+   "symbol": "PG",
+   "lang": "zh",
+   "type": "table",
+   "question": "宝洁 2026 财年的净销售额是多少？",
+   "gold": [
+    {
+     "form": "10-K",
+     "filing_date": "2026-08-04",
+     "contains": [
+      "Net sales increased 3% to $87.0 billion"
+     ]
+    },
+    {
+     "form": "10-K",
+     "filing_date": "2026-08-04",
+     "contains": [
+      "Net sales | 87,032"
+     ]
+    },
+    {
+     "form": "10-K",
+     "filing_date": "2026-08-04",
+     "contains": [
+      "total company net sales",
+      "87,032"
+     ]
+    }
+   ],
+   "answer_any": [
+    "87.0",
+    "87032",
+    "870",
+    "87.03"
+   ]
+  },
+  {
+   "id": "v-net-rev",
+   "symbol": "V",
+   "lang": "zh",
+   "type": "table",
+   "question": "Visa 2026 财年的净营收是多少？",
+   "gold": [
+    {
+     "form": "10-K",
+     "filing_date": "2026-11-05",
+     "contains": [
+      "Net revenue | 45,903"
+     ]
+    }
+   ],
+   "answer_any": [
+    "45903",
+    "459.03",
+    "459",
+    "45.9"
+   ]
+  },
+  {
+   "id": "wmt-comp",
+   "symbol": "WMT",
+   "lang": "zh",
+   "type": "text",
+   "question": "沃尔玛美国 2026 财年的可比销售额增长了多少？",
+   "gold": [
+    {
+     "form": "10-K",
+     "filing_date": "2026-03-13",
+     "contains": [
+      "Walmart U.S. comparable sales increased 4.3%"
+     ]
+    },
+    {
+     "form": "10-K",
+     "filing_date": "2026-03-13",
+     "contains": [
+      "increases in comparable sales of 4.3%"
+     ]
+    }
+   ],
+   "answer_any": [
+    "4.3%"
+   ]
+  },
+  {
+   "id": "wmt-intl-ceo-pay",
+   "symbol": "WMT",
+   "lang": "zh",
+   "type": "event",
+   "question": "沃尔玛国际业务新任 CEO Christopher Nicholas 的年基本工资是多少？",
+   "gold": [
+    {
+     "form": "8-K",
+     "filing_date": "2026-01-16",
+     "contains": [
+      "annualized base salary will be $1,000,000"
+     ]
+    }
+   ],
+   "answer_any": [
+    "1000000",
+    "100万",
+    "1million"
+   ]
+  },
+  {
+   "id": "jpm-awm-ni",
+   "symbol": "JPM",
+   "lang": "zh",
+   "type": "table",
+   "question": "摩根大通资产与财富管理分部最近一个季度的净利润是多少？",
+   "gold": [
+    {
+     "form": "8-K",
+     "filing_date": "2026-10-13",
+     "contains": [
+      "asset & wealth management",
+      "1,843"
+     ]
+    },
+    {
+     "form": "10-Q",
+     "filing_date": "2026-11-03",
+     "contains": [
+      "net income | 1,843"
+     ]
+    }
+   ],
+   "answer_any": [
+    "1843",
+    "18.43"
+   ]
+  },
+  {
+   "id": "jpm-nii",
+   "symbol": "JPM",
+   "lang": "en",
+   "type": "text",
+   "question": "What was JPMorgan Chase's net interest income in the third quarter of 2026?",
+   "gold": [
+    {
+     "form": "10-Q",
+     "filing_date": "2026-11-03",
+     "contains": [
+      "net interest income",
+      "$27.0 billion"
+     ]
+    },
+    {
+     "contains": [
+      "net interest income",
+      "27,036"
+     ]
+    }
+   ],
+   "answer_any": [
+    "27.0",
+    "270"
+   ]
+  },
+  {
+   "id": "intc-foundry",
+   "symbol": "INTC",
+   "lang": "zh",
+   "type": "table",
+   "question": "英特尔 2025 年 Intel Foundry 分部的营业亏损是多少？",
+   "gold": [
+    {
+     "form": "10-K",
+     "filing_date": "2026-01-23",
+     "contains": [
+      "Intel Foundry",
+      "10,318"
+     ]
+    },
+    {
+     "form": "10-K",
+     "filing_date": "2026-01-23",
+     "contains": [
+      "operating loss | (10,318)"
+     ]
+    }
+   ],
+   "answer_any": [
+    "10318",
+    "103.18",
+    "103.2",
+    "10.3"
+   ]
+  },
+  {
+   "id": "amd-dc",
+   "symbol": "AMD",
+   "lang": "en",
+   "type": "table",
+   "question": "What was AMD's Data Center segment net revenue in 2025?",
+   "gold": [
+    {
+     "form": "10-K",
+     "filing_date": "2026-02-04",
+     "contains": [
+      "Data Center | 16,635"
+     ]
+    },
+    {
+     "form": "10-K",
+     "filing_date": "2026-02-04",
+     "contains": [
+      "Data Center net revenue of $16.6"
+     ]
+    }
+   ],
+   "answer_any": [
+    "16.6",
+    "16635",
+    "166"
+   ]
+  },
+  {
+   "id": "brk-float",
+   "symbol": "BRK.B",
+   "lang": "zh",
+   "type": "text",
+   "question": "伯克希尔·哈撒韦 2025 年底的保险浮存金大约是多少？",
+   "gold": [
+    {
+     "form": "10-K",
+     "filing_date": "2026-03-02",
+     "contains": [
+      "Float was approximately $176 billion"
+     ]
+    },
+    {
+     "contains": [
+      "float",
+      "$176 billion"
+     ]
+    }
+   ],
+   "answer_any": [
+    "176",
+    "1760"
+   ]
+  },
+  {
+   "id": "dis-experiences",
+   "symbol": "DIS",
+   "lang": "zh",
+   "type": "text",
+   "question": "迪士尼 2026 财年体验（Experiences）分部的营业利润是多少？",
+   "gold": [
+    {
+     "form": "10-K",
+     "filing_date": "2026-11-17",
+     "contains": [
+      "$11,191 million"
+     ]
+    },
+    {
+     "form": "10-K",
+     "filing_date": "2026-11-17",
+     "contains": [
+      "Experiences",
+      "11,191"
+     ]
+    },
+    {
+     "contains": [
+      "Experiences",
+      "11,191"
+     ]
+    }
+   ],
+   "answer_any": [
+    "11191",
+    "111.91",
+    "111.9",
+    "11.2"
+   ]
+  },
+  {
+   "id": "pfe-covid",
+   "symbol": "PFE",
+   "lang": "zh",
+   "type": "text",
+   "question": "辉瑞在 10-K 里怎么描述 Comirnaty 和 Paxlovid 收入的变化趋势？",
+   "gold": [
+    {
+     "contains": [
+      "revenues from Comirnaty and Paxlovid have decreased substantially"
+     ]
+    }
+   ],
+   "answer_any": [
+    "下降",
+    "减少",
+    "下滑",
+    "decrease"
+   ]
+  },
+  {
+   "id": "xom-chem",
+   "symbol": "XOM",
+   "lang": "zh",
+   "type": "text",
+   "question": "埃克森美孚 2026 年第三季度化工产品业务中，利润率（Margin）因素让盈利增加了多少？",
+   "gold": [
+    {
+     "form": "10-Q",
+     "filing_date": "2026-11-02",
+     "contains": [
+      "Margin",
+      "Increased earnings by $360 million"
+     ]
+    }
+   ],
+   "answer_any": [
+    "360",
+    "3.6"
+   ]
+  },
+  {
+   "id": "nflx-ucan",
+   "symbol": "NFLX",
+   "lang": "zh",
+   "type": "table",
+   "question": "Netflix 2025 年美国和加拿大（UCAN）地区的流媒体收入是多少？",
+   "gold": [
+    {
+     "form": "10-K",
+     "filing_date": "2026-01-23",
+     "contains": [
+      "UCAN",
+      "19,957,152"
+     ]
+    }
+   ],
+   "answer_any": [
+    "19957",
+    "199.57",
+    "199.6",
+    "19.96"
+   ]
+  },
+  {
+   "id": "neg-aapl-ceo-pay",
+   "symbol": "AAPL",
+   "lang": "zh",
+   "type": "negative",
+   "question": "苹果公司 CEO 的年薪是多少？",
+   "note": "薪酬在委托书 DEF 14A 里，没有抓；任命 Ternus 的 8-K 只说之后另行披露薪酬",
+   "gold": [],
+   "expect_not_found": true
+  },
+  {
+   "id": "neg-amzn-india",
+   "symbol": "AMZN",
+   "lang": "zh",
+   "type": "negative",
+   "question": "亚马逊 2025 年在印度市场的净销售额是多少？",
+   "note": "亚马逊只按北美、国际、AWS 三个分部披露，不单独披露印度",
+   "gold": [],
+   "expect_not_found": true
+  },
+  {
+   "id": "neg-nvda-age",
+   "symbol": "NVDA",
+   "lang": "zh",
+   "type": "negative",
+   "question": "英伟达员工的平均年龄是多少？",
+   "gold": [],
+   "expect_not_found": true
+  },
+  {
+   "id": "neg-tsla-cybertruck",
+   "symbol": "TSLA",
+   "lang": "zh",
+   "type": "negative",
+   "question": "特斯拉 Cybertruck 2025 年的单车毛利率是多少？",
+   "note": "毛利率只按汽车、储能等分部披露，不按车型",
+   "gold": [],
+   "expect_not_found": true
+  }
+ ],
+ "changelog": [
+  "v1 2026-12-10：36 题，每题按一句原文标 gold",
+  "v2 2026-12-10：按答案数字在全部段落里搜一遍，补上同一事实在利润表、分部表、8-K 新闻稿里的其他出处（13 题）；短百分比答案带上 %，避免年份里的数字误匹配"
+ ]
+}

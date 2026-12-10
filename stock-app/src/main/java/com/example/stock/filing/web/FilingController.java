@@ -10,6 +10,7 @@ import com.example.stock.config.StockProperties;
 import com.example.stock.filing.entity.SecFiling;
 import com.example.stock.filing.mapper.SecFilingMapper;
 import com.example.stock.filing.rag.EmbeddingService;
+import com.example.stock.filing.rag.HybridRetriever;
 import com.example.stock.filing.rag.RagService;
 import com.example.stock.filing.search.FilingSearchService;
 import com.example.stock.filing.search.SearchFilter;
@@ -94,6 +95,19 @@ public class FilingController {
     @PostMapping("/ask")
     public ApiResponse<RagService.Answer> ask(@Valid @RequestBody AskRequest req) {
         return ApiResponse.ok(ragService.ask(req.question(), filter(req)));
+    }
+
+    /**
+     * 只检索不回答（评测用，scripts/eval/rag_eval.py）：返回融合后的段落全文和各路名次。
+     * topK 最大 60（BM25 20 条 + 两路向量各 20 条），取满时能算出每一路单独的召回；rewrite 不传就按配置。
+     */
+    @PostMapping("/retrieve")
+    public ApiResponse<HybridRetriever.Retrieval> retrieve(@Valid @RequestBody AskRequest req,
+                                                           @RequestParam(required = false) @Min(1) @Max(60) Integer topK,
+                                                           @RequestParam(required = false) Boolean rewrite) {
+        return ApiResponse.ok(ragService.retrieve(req.question(), filter(req),
+                topK == null ? props.rag().topK() : topK,
+                rewrite == null ? props.rag().rewriteEnabled() : rewrite));
     }
 
     /**
