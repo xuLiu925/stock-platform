@@ -1,0 +1,83 @@
+server:
+  port: 8085
+
+# 价格提醒服务（第 5 阶段，Kafka）。中间件在 R730，经 SSH 隧道访问（Kafka 走 -L 23092）；
+# 密码放 alert-service/application-local.yml（不进 Git：数据库和 Nacos 密码）
+spring:
+  application:
+    name: alert-service
+  config:
+    import: optional:file:./application-local.yml
+  datasource:
+    url: jdbc:mysql://127.0.0.1:23306/stock?characterEncoding=utf8&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&useSSL=false&allowPublicKeyRetrieval=true
+    username: stock
+    password: ${DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: 5
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    table: flyway_schema_history_alert
+    baseline-on-migrate: true
+    baseline-version: 0
+  jackson:
+    time-zone: UTC
+  cloud:
+    nacos:
+      server-addr: 127.0.0.1:23848
+      username: nacos
+      password: ${NACOS_PASSWORD:}
+      discovery:
+        enabled: ${NACOS_ENABLED:true}
+        ip: 127.0.0.1
+    openfeign:
+      client:
+        config:
+          default:
+            connect-timeout: 2000
+            read-timeout: 5000
+  kafka:
+    bootstrap-servers: 127.0.0.1:23092
+    producer:
+      # acks=all + 幂等生产者：Broker 确认写入才算成功，生产者重试不会产生重复消息
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      properties:
+        enable.idempotence: true
+        linger.ms: 5
+    consumer:
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      # 反序列化失败（坏消息）时不让消费者死循环：包一层 ErrorHandlingDeserializer，异常交给错误处理器送进死信
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      properties:
+        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
+        spring.json.trusted.packages: com.example.stock.alert.mq
+        # 生产者 JsonSerializer 在消息头 __TypeId__ 里写了类名（PriceTick / AlertNotification），按它反序列化；
+        # 只信任本项目消息类所在的包，防止消息头里指定任意类（反序列化漏洞）
+      # 默认不自动提交位点：监听方法正常返回后由 Spring 提交（至少一次）
+      enable-auto-commit: false
+    listener:
+      ack-mode: batch
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+    db-config:
+      id-type: auto
+
+stock:
+  services:
+    market: stock-app
+  alert:
+    max-active-per-user: 20
+    simulator:
+      enabled: true
+      interval: 1s
+      volatility: 0.002
+
+logging:
+  level:
+    com.example.stock: info

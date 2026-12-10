@@ -59,6 +59,10 @@ spring:
               uri: lb://collect-service
               predicates:
                 - Path=/api/collect/**
+            - id: alert
+              uri: lb://alert-service
+              predicates:
+                - Path=/api/alerts,/api/alerts/**
             - id: backtest
               uri: lb://backtest-service
               predicates:

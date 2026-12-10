@@ -18,7 +18,7 @@ import java.nio.charset.StandardCharsets;
  * 鉴权放在网关，后端服务不再各自处理：
  * <ul>
  *   <li>公开：行情、排行、公告搜索和问答、策略列表，不需要登录；</li>
- *   <li>用户：回测、自选股，需要有效的 JWT（Authorization: Bearer ...），用户 ID 取 token 的 sub；</li>
+ *   <li>用户：回测、自选股、价格提醒，需要有效的 JWT（Authorization: Bearer ...），用户 ID 取 token 的 sub；</li>
  *   <li>运维：触发采集、公告同步 / 重建索引 / 暂停消费，需要 token 里 scope 含 admin。</li>
  * </ul>
  * token 用 HS256（网关和签发方共用一个密钥）。这个项目没有用户系统，开发用 scripts/dev_token.py 签发；
@@ -50,7 +50,8 @@ public class SecurityConfig {
                                 "/api/filings/indexer/**", "/api/filings/index/rebuild").hasAuthority("SCOPE_admin")
                         // 用户接口
                         .pathMatchers(HttpMethod.GET, "/api/backtests/strategies").permitAll()
-                        .pathMatchers("/api/backtests/**", "/api/backtests", "/api/watchlist/**", "/api/watchlist")
+                        .pathMatchers("/api/backtests/**", "/api/backtests", "/api/watchlist/**", "/api/watchlist",
+                                "/api/alerts/**", "/api/alerts")
                         .authenticated()
                         .anyExchange().permitAll())
                 .oauth2ResourceServer(rs -> rs

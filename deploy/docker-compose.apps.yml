@@ -112,3 +112,20 @@ services:
     healthcheck:
       <<: *health
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/23084 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
+
+  alert-service:
+    <<: *common
+    build: { context: .., args: { MODULE: alert-service } }
+    image: stock-platform/alert-service:latest
+    mem_limit: 640m
+    depends_on: { stock-app: { condition: service_healthy } }
+    environment:
+      <<: *env
+      SERVER_PORT: 23085
+      JAVA_OPTS: -Xmx320m -XX:+ExitOnOutOfMemoryError
+      DB_PASSWORD: ${MYSQL_PASSWORD}
+      # 同一时间只能有一个实例推模拟行情：服务器上的实例负责推，开发电脑上跑的实例要设 STOCK_ALERT_SIMULATOR_ENABLED=false
+      STOCK_ALERT_SIMULATOR_ENABLED: "true"
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/23085 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]

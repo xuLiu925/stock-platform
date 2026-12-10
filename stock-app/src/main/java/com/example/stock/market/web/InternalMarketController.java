@@ -2,6 +2,7 @@ package com.example.stock.market.web;
 
 import com.example.stock.common.ApiResponse;
 import com.example.stock.market.service.CollectTargetService;
+import com.example.stock.market.service.LastCloseService;
 import com.example.stock.market.service.PriceSeriesService;
 import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
@@ -29,6 +30,13 @@ public class InternalMarketController {
 
     private final PriceSeriesService priceSeriesService;
     private final CollectTargetService collectTargetService;
+    private final LastCloseService lastCloseService;
+
+    /** 价格提醒服务用：最近一个交易日每只股票的收盘价（模拟盘中行情的起点） */
+    @GetMapping("/last-closes")
+    public ApiResponse<List<LastCloseService.LastClose>> lastCloses() {
+        return ApiResponse.ok(lastCloseService.list());
+    }
 
     /** 采集服务用：股票池里每只股票的 ID、代码和库里最后一个交易日（决定每日更新从哪天开始） */
     @GetMapping("/collect-targets")
