@@ -9,15 +9,19 @@ import com.example.stock.filing.search.ChunkDoc;
 import com.example.stock.filing.search.FilingSearchService;
 import com.example.stock.filing.search.SearchFilter;
 import com.example.stock.filing.search.SecIndexManager;
+import co.elastic.clients.elasticsearch._types.SortOrder;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 混合检索：BM25 关键词检索 + kNN 向量检索，用 RRF（倒数排名融合）合并。
@@ -30,7 +34,10 @@ import java.util.Optional;
  * <p>
  * 查询改写（见 {@link QueryRewriter}）：BM25 用改写出的英文关键词（中文问题直接查英文公告一个词也匹配不到）；
  * 向量检索用原问题和关键词各查一次（原问题保留完整语义，关键词更聚焦），三路一起做 RRF。改写失败就退回原来的两路。
+ * <p>
+ * 期间过滤（见 {@link ReportPeriod}）：改写同时识别问题点名的期间，三路检索都加上报告期末的过滤；过滤后一段都没有就取消过滤重查。
  */
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class HybridRetriever {
@@ -43,9 +50,15 @@ public class HybridRetriever {
     private final StockProperties props;
     private final QueryRewriter rewriter;
 
-    /** searchQuery：BM25 实际用的查询（改写后的关键词，或者原问题） */
-    public record Retrieval(List<RetrievedChunk> chunks, String mode, String searchQuery, long rewriteMs,
-                            long embedMs, long searchMs) {
+    /** 每家公司最近一份 10-K 的报告期末（财年在哪天结束），换财年很少见，进程内缓存 */
+    private final Map<String, LocalDate> fyEndCache = new ConcurrentHashMap<>();
+
+    /**
+     * searchQuery：BM25 实际用的查询（改写后的关键词，或者原问题）；
+     * period：按问题里的期间加的过滤（没有就是 null），过滤后一段都没有时会注明“已取消”
+     */
+    public record Retrieval(List<RetrievedChunk> chunks, String mode, String searchQuery, String period,
+                            long rewriteMs, long embedMs, long searchMs) {
     }
 
     public Retrieval retrieve(String question, SearchFilter filter) {
@@ -58,9 +71,20 @@ public class HybridRetriever {
         List<Query> filters = filter.toQueries();
 
         long t0 = System.currentTimeMillis();
-        Optional<String> keywords = rewrite ? rewriter.rewrite(question) : Optional.empty();
+        Optional<QueryRewriter.Rewrite> rw = rewrite ? rewriter.rewrite(question) : Optional.empty();
+        Optional<String> keywords = rw.map(QueryRewriter.Rewrite::keywords);
         long rewriteMs = System.currentTimeMillis() - t0;
         String searchQuery = keywords.orElse(question);
+
+        // 问题点名了期间：转成报告期末的过滤条件（期间不进关键词，见 ReportPeriod）
+        ReportPeriod period = rw.map(QueryRewriter.Rewrite::period).orElse(null);
+        LocalDate periodEnd = period == null ? null : period.endDate(latestFyEnd(filter.symbol())).orElse(null);
+        String periodDesc = period == null ? null : period.describe(periodEnd);
+        List<Query> withPeriod = filters;
+        if (periodEnd != null) {
+            withPeriod = new ArrayList<>(filters);
+            withPeriod.add(ReportPeriod.filter(periodEnd));
+        }
 
         long t1 = System.currentTimeMillis();
         List<float[]> vectors = new ArrayList<>();
@@ -71,6 +95,26 @@ public class HybridRetriever {
         long embedMs = System.currentTimeMillis() - t1;
 
         long t2 = System.currentTimeMillis();
+        Hits hits = search(searchQuery, vectors, withPeriod, candidates);
+        if (periodEnd != null && hits.isEmpty()) {
+            // 期间内一段资料都没有（比如问的是没抓的年份，或者期间识别错了）：取消期间过滤再查一次，宁可多给也不空手
+            hits = search(searchQuery, vectors, filters, candidates);
+            periodDesc += "（没有符合期间的资料，已取消期间过滤）";
+        }
+        long searchMs = System.currentTimeMillis() - t2;
+
+        List<RetrievedChunk> fused = fuseAll(hits.bm25(), hits.knn(), topK);
+        String mode = vectors.isEmpty() ? "keyword_only" : "hybrid";
+        return new Retrieval(fused, mode, searchQuery, periodDesc, rewriteMs, embedMs, searchMs);
+    }
+
+    private record Hits(List<Hit<ChunkDoc>> bm25, List<List<Hit<ChunkDoc>>> knn) {
+        boolean isEmpty() {
+            return bm25.isEmpty() && knn.stream().allMatch(List::isEmpty);
+        }
+    }
+
+    private Hits search(String searchQuery, List<float[]> vectors, List<Query> filters, int candidates) {
         List<Hit<ChunkDoc>> bm25 = FilingSearchService.call(() -> es.search(s -> s.index(indexManager.alias())
                 .size(candidates)
                 .query(q -> q.bool(b -> b.must(m -> m.match(mm -> mm.field("text").query(searchQuery))).filter(filters)))
@@ -88,11 +132,37 @@ public class HybridRetriever {
                     .source(src -> src.filter(f -> f.excludes("embedding"))), ChunkDoc.class));
             knn.add(resp.hits().hits());
         }
-        long searchMs = System.currentTimeMillis() - t2;
+        return new Hits(bm25, knn);
+    }
 
-        List<RetrievedChunk> fused = fuseAll(bm25, knn, topK);
-        String mode = vectors.isEmpty() ? "keyword_only" : "hybrid";
-        return new Retrieval(fused, mode, searchQuery, rewriteMs, embedMs, searchMs);
+    /**
+     * 公司财年在哪天结束：取最近一份 10-K 的报告期末。没传 symbol 返回 null（财年类期间没法算，不过滤）；
+     * 公司没有 10-K（比如埃克森美孚只抓到了 10-Q）按 12 月 31 日；查询出错不缓存，返回 null。
+     */
+    LocalDate latestFyEnd(String symbol) {
+        if (symbol == null || symbol.isBlank()) {
+            return null;
+        }
+        String sym = symbol.toUpperCase();
+        LocalDate cached = fyEndCache.get(sym);
+        if (cached != null) {
+            return cached;
+        }
+        try {
+            List<Hit<ChunkDoc>> hits = es.search(s -> s.index(indexManager.alias()).size(1)
+                    .query(q -> q.bool(b -> b.filter(f -> f.term(t -> t.field("symbol").value(sym)))
+                            .filter(f -> f.term(t -> t.field("form").value("10-K")))))
+                    .sort(o -> o.field(fs -> fs.field("report_date").order(SortOrder.Desc)))
+                    .source(src -> src.filter(f -> f.includes("report_date"))), ChunkDoc.class).hits().hits();
+            LocalDate end = hits.isEmpty() || hits.get(0).source() == null || hits.get(0).source().getReportDate() == null
+                    ? LocalDate.of(2000, 12, 31)
+                    : LocalDate.parse(hits.get(0).source().getReportDate());
+            fyEndCache.put(sym, end);
+            return end;
+        } catch (Exception e) {
+            log.warn("look up fiscal year end of {} failed: {}", sym, e.toString());
+            return null;
+        }
     }
 
     static List<RetrievedChunk> fuse(List<Hit<ChunkDoc>> bm25, List<Hit<ChunkDoc>> knn, int topK) {

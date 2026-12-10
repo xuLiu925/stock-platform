@@ -111,10 +111,10 @@ def run_retrieval(questions, rewrite):
         r = retrieve(q, rewrite)
         fused, bm25, vec, _ = gold_ranks(r, q)
         rows.append({"id": q["id"], "lang": q["lang"], "type": q["type"], "fused": fused, "bm25": bm25,
-                     "vector": vec, "searchQuery": r["searchQuery"], "mode": r["mode"],
+                     "vector": vec, "searchQuery": r["searchQuery"], "period": r.get("period"), "mode": r["mode"],
                      "ms": round((time.perf_counter() - t) * 1000)})
         print(f"{q['id']:22} fused={fused} bm25={bm25} vector={vec} "
-              f"{rows[-1]['ms']}ms  q={r['searchQuery'][:70]!r}", flush=True)
+              f"{rows[-1]['ms']}ms  q={r['searchQuery'][:60]!r} period={r.get('period')}", flush=True)
 
     def summary(sub, label):
         n = len(sub)
@@ -154,7 +154,7 @@ def run_answer(questions, rewrite):
         refused = NOT_FOUND in answer
         cited_ids = {s["chunkId"] for s in d["sources"] if s["n"] in d["cited"]}
         row = {"id": q["id"], "lang": q["lang"], "type": q["type"], "answer": answer, "refused": refused,
-               "cited": d["cited"], "grounded": d["grounded"], "warnings": d["warnings"],
+               "cited": d["cited"], "grounded": d["grounded"], "warnings": d["warnings"], "period": d.get("period"),
                "llmMs": d["llmMs"], "totalMs": round((time.perf_counter() - t) * 1000), "goldRank": fused,
                "citedChunkIds": sorted(cited_ids), "goldChunkIds": sorted(gold_ids)}
         if q.get("expect_not_found"):

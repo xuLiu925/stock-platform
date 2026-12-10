@@ -4,12 +4,14 @@ import co.elastic.clients.elasticsearch.core.search.Hit;
 import com.example.stock.filing.client.SecDtos;
 import com.example.stock.filing.rag.CitationValidator;
 import com.example.stock.filing.rag.QueryRewriter;
+import com.example.stock.filing.rag.ReportPeriod;
 import com.example.stock.filing.rag.RetrievedChunk;
 import com.example.stock.filing.search.ChunkDoc;
 import com.example.stock.filing.service.ChunkSplitter;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 
@@ -121,6 +123,61 @@ class RagUnitTest {
         assertThat(QueryRewriter.parse("net income")).isEmpty();
         assertThat(QueryRewriter.parse("{\"answer\": \"x\"}")).isEmpty();
         assertThat(QueryRewriter.parse(null)).isEmpty();
+    }
+
+    @Test
+    void rewritePeriodParsing() {
+        assertThat(QueryRewriter.parsePeriod("{\"keywords\":[\"dividends\"],\"period\":{\"type\":\"fiscal_year\",\"year\":2026}}"))
+                .contains(new ReportPeriod(ReportPeriod.Kind.FISCAL_YEAR, 2026, 0, null));
+        assertThat(QueryRewriter.parsePeriod("{\"keywords\":[\"x\"],\"period\":{\"type\":\"quarter\",\"year\":2026,\"quarter\":3,\"fiscal\":false}}"))
+                .contains(new ReportPeriod(ReportPeriod.Kind.CALENDAR_QUARTER, 2026, 3, null));
+        assertThat(QueryRewriter.parsePeriod("{\"keywords\":[\"x\"],\"period\":{\"type\":\"quarter\",\"year\":2026,\"quarter\":2,\"fiscal\":true}}"))
+                .contains(new ReportPeriod(ReportPeriod.Kind.FISCAL_QUARTER, 2026, 2, null));
+        assertThat(QueryRewriter.parsePeriod("{\"keywords\":[\"x\"],\"period\":{\"type\":\"as_of\",\"date\":\"2026-09-30\"}}"))
+                .contains(new ReportPeriod(ReportPeriod.Kind.AS_OF, 2026, 0, LocalDate.of(2026, 9, 30)));
+        // 没有期间、格式不对、超出范围 → empty：期间识别错的代价大（过滤会排除资料），宁可不过滤
+        assertThat(QueryRewriter.parsePeriod("{\"keywords\":[\"x\"],\"period\":null}")).isEmpty();
+        assertThat(QueryRewriter.parsePeriod("{\"keywords\":[\"x\"]}")).isEmpty();
+        assertThat(QueryRewriter.parsePeriod("{\"period\":{\"type\":\"quarter\",\"year\":2026,\"quarter\":5}}")).isEmpty();
+        assertThat(QueryRewriter.parsePeriod("{\"period\":{\"type\":\"as_of\",\"date\":\"September 2026\"}}")).isEmpty();
+        assertThat(QueryRewriter.parsePeriod("{\"period\":{\"type\":\"fiscal_year\",\"year\":26}}")).isEmpty();
+        assertThat(QueryRewriter.parsePeriod("{\"period\":\"FY2026\"}")).isEmpty();
+        assertThat(QueryRewriter.parsePeriod("not json")).isEmpty();
+    }
+
+    @Test
+    void periodEndDependsOnCompanyFiscalYear() {
+        ReportPeriod fy2026 = new ReportPeriod(ReportPeriod.Kind.FISCAL_YEAR, 2026, 0, null);
+        LocalDate msft = LocalDate.of(2026, 6, 30);   // 微软财年截至 6 月 30 日
+        LocalDate nvda = LocalDate.of(2026, 1, 25);   // 英伟达 FY2026 截至 2026 年 1 月下旬
+        LocalDate aapl = LocalDate.of(2026, 9, 26);   // 苹果 52/53 周财年
+        LocalDate intc = LocalDate.of(2025, 12, 27);  // 英特尔：财年在 12 月底前后结束
+        assertThat(fy2026.endDate(msft)).contains(LocalDate.of(2026, 6, 30));
+        assertThat(fy2026.endDate(nvda)).contains(LocalDate.of(2026, 1, 25));
+        assertThat(fy2026.endDate(aapl)).contains(LocalDate.of(2026, 9, 26));
+        assertThat(fy2026.endDate(null)).as("不知道是哪家公司，财年没法算").isEmpty();
+
+        // 自然年：财年在年底结束的公司就是财年；其他公司“2025 年”有歧义，不过滤
+        ReportPeriod y2025 = new ReportPeriod(ReportPeriod.Kind.CALENDAR_YEAR, 2025, 0, null);
+        assertThat(y2025.endDate(intc)).contains(LocalDate.of(2025, 12, 27));
+        assertThat(y2025.endDate(LocalDate.of(2025, 12, 31))).contains(LocalDate.of(2025, 12, 31));
+        assertThat(y2025.endDate(LocalDate.of(2026, 1, 3))).as("截至 1 月初的财年按上一年算").contains(LocalDate.of(2026, 1, 3));
+        assertThat(y2025.endDate(msft)).isEmpty();
+        assertThat(y2025.endDate(nvda)).isEmpty();
+        assertThat(y2025.endDate(null)).contains(LocalDate.of(2025, 12, 31));
+
+        // 财年季度从财年末往前推；自然季度、具体日期不依赖公司
+        assertThat(new ReportPeriod(ReportPeriod.Kind.FISCAL_QUARTER, 2026, 3, null).endDate(msft))
+                .contains(LocalDate.of(2026, 3, 30));   // 6-30 往前 3 个月（容差 14 天能覆盖 3-31）
+        assertThat(new ReportPeriod(ReportPeriod.Kind.FISCAL_QUARTER, 2026, 4, null).endDate(msft))
+                .contains(LocalDate.of(2026, 6, 30));
+        assertThat(new ReportPeriod(ReportPeriod.Kind.CALENDAR_QUARTER, 2026, 3, null).endDate(null))
+                .contains(LocalDate.of(2026, 9, 30));
+        assertThat(new ReportPeriod(ReportPeriod.Kind.AS_OF, 2026, 0, LocalDate.of(2026, 6, 30)).endDate(null))
+                .contains(LocalDate.of(2026, 6, 30));
+        // 2 月 29 日这类月末：沿用 10-K 的“日”，超出当月天数就取月末
+        assertThat(new ReportPeriod(ReportPeriod.Kind.FISCAL_YEAR, 2027, 0, null).endDate(LocalDate.of(2024, 2, 29)))
+                .contains(LocalDate.of(2027, 2, 28));
     }
 
     @Test

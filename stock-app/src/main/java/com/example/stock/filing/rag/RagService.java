@@ -63,7 +63,7 @@ public class RagService {
     }
 
     public record Answer(String answer, List<Integer> cited, List<Source> sources, boolean grounded,
-                         String retrievalMode, String searchQuery, long rewriteMs, List<String> warnings,
+                         String retrievalMode, String searchQuery, String period, long rewriteMs, List<String> warnings,
                          long retrieveMs, long llmMs,
                          String disclaimer) {
     }
@@ -79,7 +79,7 @@ public class RagService {
                 warnings.add("向量模型不可用，只用了关键词检索，中文问题可能检索不到英文原文");
             }
             if (r.chunks().isEmpty()) {
-                return new Answer(CitationValidator.NOT_FOUND, List.of(), List.of(), true, r.mode(), r.searchQuery(), r.rewriteMs(), warnings,
+                return new Answer(CitationValidator.NOT_FOUND, List.of(), List.of(), true, r.mode(), r.searchQuery(), r.period(), r.rewriteMs(), warnings,
                         retrieveMs, 0, DISCLAIMER);
             }
             long t1 = System.currentTimeMillis();
@@ -90,7 +90,7 @@ public class RagService {
             } catch (RuntimeException e) {
                 log.warn("llm failed after {} ms: {}", System.currentTimeMillis() - t1, e.toString());
                 warnings.add("大模型暂不可用（" + e.getClass().getSimpleName() + "），以下只列出检索到的原文段落");
-                return new Answer(null, List.of(), sources(r.chunks()), false, r.mode(), r.searchQuery(), r.rewriteMs(), warnings, retrieveMs,
+                return new Answer(null, List.of(), sources(r.chunks()), false, r.mode(), r.searchQuery(), r.period(), r.rewriteMs(), warnings, retrieveMs,
                         System.currentTimeMillis() - t1, DISCLAIMER);
             }
             long llmMs = System.currentTimeMillis() - t1;
@@ -146,7 +146,7 @@ public class RagService {
             }
             sink.sources(sources(r.chunks()), r.mode());
             if (r.chunks().isEmpty()) {
-                sink.done(new Answer(CitationValidator.NOT_FOUND, List.of(), List.of(), true, r.mode(), r.searchQuery(), r.rewriteMs(), warnings,
+                sink.done(new Answer(CitationValidator.NOT_FOUND, List.of(), List.of(), true, r.mode(), r.searchQuery(), r.period(), r.rewriteMs(), warnings,
                         retrieveMs, 0, DISCLAIMER));
                 release.run();
                 return;
@@ -195,7 +195,7 @@ public class RagService {
             warnings.add("回答没有标注任何出处，可信度低");
         }
         Set<Integer> cited = v.cited();
-        return new Answer(v.answer(), List.copyOf(cited), sources(r.chunks()), v.grounded(), r.mode(), r.searchQuery(), r.rewriteMs(), warnings,
+        return new Answer(v.answer(), List.copyOf(cited), sources(r.chunks()), v.grounded(), r.mode(), r.searchQuery(), r.period(), r.rewriteMs(), warnings,
                 retrieveMs, llmMs, DISCLAIMER);
     }
 

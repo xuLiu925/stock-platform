@@ -1,0 +1,970 @@
+{
+ "started": "2026-12-10T06:26:23",
+ "mode": "answer",
+ "rewrite": true,
+ "evalSetVersion": 2,
+ "rows": [
+  {
+   "id": "nvda-rev",
+   "lang": "zh",
+   "type": "table",
+   "answer": "根据公告，英伟达（NVDA）截至2026年1月25日的财年总营收为2,159.38亿美元 [1, 3]。",
+   "refused": false,
+   "cited": [
+    1,
+    3
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": "FY2026 → 报告期末 2026-01-25",
+   "llmMs": 55224,
+   "totalMs": 70110,
+   "goldRank": 1,
+   "citedChunkIds": [
+    "0001045810-26-000021#238",
+    "0001045810-26-000021#290"
+   ],
+   "goldChunkIds": [
+    "0001045810-26-000021#226",
+    "0001045810-26-000021#238",
+    "0001045810-26-000021#290",
+    "0001045810-26-000021#391",
+    "0001045810-26-000021#393",
+    "0001045810-26-000021#397"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "nvda-dc-growth",
+   "lang": "en",
+   "type": "text",
+   "answer": "NVIDIA's Data Center revenue grew by 68% in fiscal year 2026 compared to the previous year [2]. This growth was driven by major platform shifts toward accelerated computing and AI, with Blackwell architectures representing the majority of Data Center revenue [4]. Specifically, Data Center computing revenue increased by 59%, while Data Center networking revenue surged by 142% due to the ramp-up of NVLink compute fabric for GB200 and GB300 systems and growth in Ethernet and InfiniBand platforms [1].",
+   "refused": false,
+   "cited": [
+    1,
+    2,
+    4
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": "FY2026 → 报告期末 2026-01-25",
+   "llmMs": 46480,
+   "totalMs": 67145,
+   "goldRank": 2,
+   "citedChunkIds": [
+    "0001045810-26-000021#219",
+    "0001045810-26-000021#226",
+    "0001045810-26-000021#239"
+   ],
+   "goldChunkIds": [
+    "0001045810-26-000021#226"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "nvda-ceo",
+   "lang": "zh",
+   "type": "event",
+   "answer": "根据2026年11月12日的公告，黄仁勋（Jen-Hsun Huang）已辞职 [1]。董事会任命联席首席财务官Colette M. Kress为临时首席执行官 [1]。因此，目前的CEO是Colette M. Kress [1]。",
+   "refused": false,
+   "cited": [
+    1
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": null,
+   "llmMs": 34176,
+   "totalMs": 47817,
+   "goldRank": 1,
+   "citedChunkIds": [
+    "0001045810-26-000082#3"
+   ],
+   "goldChunkIds": [
+    "0001045810-26-000082#3",
+    "0001045810-26-000082#4",
+    "0001045810-26-000088#3",
+    "0001045810-26-000088#5"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "nvda-export",
+   "lang": "en",
+   "type": "text",
+   "answer": "根据2026年2月25日发布的10-K公告 [1]，2023年10月美国政府对出口至中国及D:1、D:4和D:5国家组（包括沙特阿拉伯、阿联酋和越南等，但不包括以色列）的产品实施了新的许可要求。受此影响的NVIDIA产品包括性能超过特定阈值的A100、A800、H100、H800、L4、L40、L40S RTX 4090、GB200 NVL72和B200 [1]。",
+   "refused": false,
+   "cited": [
+    1
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": null,
+   "llmMs": 44111,
+   "totalMs": 61227,
+   "goldRank": 1,
+   "citedChunkIds": [
+    "0001045810-26-000021#51"
+   ],
+   "goldChunkIds": [
+    "0001045810-26-000021#51",
+    "0001045810-26-000075#151"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "msft-azure",
+   "lang": "zh",
+   "type": "text",
+   "answer": "根据微软2026财年10-K公告，Azure和其他云服务收入增长了41% [1]。在恒定汇率下，该业务板块的收入增长率约为45% [3]。具体而言，服务器产品和云服务总收入增加了310亿美元，其中主要驱动力来自Azure及其他云服务 [1]。",
+   "refused": false,
+   "cited": [
+    1,
+    3
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": "FY2026 → 报告期末 2026-06-30",
+   "llmMs": 38775,
+   "totalMs": 60626,
+   "goldRank": 1,
+   "citedChunkIds": [
+    "0001193125-26-323660#193",
+    "0001193125-26-380280#27"
+   ],
+   "goldChunkIds": [
+    "0001193125-26-323660#174",
+    "0001193125-26-323660#193"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "msft-rpo",
+   "lang": "en",
+   "type": "text",
+   "answer": "截至2026年6月30日（即2026财年结束），微软的商业剩余履约义务为6780亿美元 [1]。该金额较上一时期增长了84% [3]。",
+   "refused": false,
+   "cited": [
+    1,
+    3
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": "FY2026 → 报告期末 2026-06-30",
+   "llmMs": 31765,
+   "totalMs": 50843,
+   "goldRank": 1,
+   "citedChunkIds": [
+    "0001193125-26-323660#174",
+    "0001193125-26-323660#335"
+   ],
+   "goldChunkIds": [
+    "0001193125-26-323632#8",
+    "0001193125-26-323660#173",
+    "0001193125-26-323660#174",
+    "0001193125-26-323660#335"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "msft-dividend",
+   "lang": "zh",
+   "type": "table",
+   "answer": "根据微软2026财年10-K公告，该财年合计每股派发了3.64美元的股息 [1]。这一数据来源于Fiscal Year 2026部分列出的四次季度分红（每次0.91美元）的总和 [1]。",
+   "refused": false,
+   "cited": [
+    1
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": "FY2026 → 报告期末 2026-06-30",
+   "llmMs": 41077,
+   "totalMs": 62783,
+   "goldRank": 1,
+   "citedChunkIds": [
+    "0001193125-26-323660#346"
+   ],
+   "goldChunkIds": [
+    "0001193125-26-323660#246",
+    "0001193125-26-323660#346"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "amzn-aws",
+   "lang": "zh",
+   "type": "table",
+   "answer": "根据亚马逊2025年年度报告（10-K）及8-K公告，2025年AWS分部的净销售额为1,287.25亿美元（即128,725百万美元）[1, 4]。该数据在8-K公告中也被表述为1,287亿美元[2]。",
+   "refused": false,
+   "cited": [
+    1,
+    2,
+    4
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": "2025 年 → 报告期末 2025-12-31",
+   "llmMs": 53275,
+   "totalMs": 73582,
+   "goldRank": 1,
+   "citedChunkIds": [
+    "0001018724-26-000002#7",
+    "0001018724-26-000004#145",
+    "0001018724-26-000004#322"
+   ],
+   "goldChunkIds": [
+    "0001018724-26-000002#32",
+    "0001018724-26-000002#42",
+    "0001018724-26-000004#145",
+    "0001018724-26-000004#322",
+    "0001018724-26-000004#323"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "amzn-intl-share",
+   "lang": "en",
+   "type": "text",
+   "answer": "In 2025, net sales from Amazon's International segment accounted for 23% of its consolidated revenues [1].",
+   "refused": false,
+   "cited": [
+    1
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": "2025 年 → 报告期末 2025-12-31",
+   "llmMs": 33551,
+   "totalMs": 53635,
+   "goldRank": 1,
+   "citedChunkIds": [
+    "0001018724-26-000004#177"
+   ],
+   "goldChunkIds": [
+    "0001018724-26-000004#177"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "aapl-china",
+   "lang": "zh",
+   "type": "table",
+   "answer": "根据苹果2026财年10-K公告，大中华区（Greater China）的净销售额为823.78亿美元 [1, 3]。该数据较2025财年的643.77亿美元增长了28% [1]。",
+   "refused": false,
+   "cited": [
+    1,
+    3
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": "FY2026 → 报告期末 2026-09-26",
+   "llmMs": 56468,
+   "totalMs": 72993,
+   "goldRank": 1,
+   "citedChunkIds": [
+    "0000320193-26-000026#183",
+    "0000320193-26-000026#272"
+   ],
+   "goldChunkIds": [
+    "0000320193-26-000024#15",
+    "0000320193-26-000026#183",
+    "0000320193-26-000026#272",
+    "0000320193-26-000026#274"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "aapl-buyback",
+   "lang": "zh",
+   "type": "text",
+   "answer": "根据公告，苹果公司在2026财年回购了296,699,000股（即约2.97亿股）普通股 [3]。其中，通过加速股份回购协议（ASRs）交付并注销的股份为33,000,000股 [2]。",
+   "refused": false,
+   "cited": [
+    2,
+    3
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": "FY2026 → 报告期末 2026-09-26",
+   "llmMs": 39562,
+   "totalMs": 55995,
+   "goldRank": 1,
+   "citedChunkIds": [
+    "0000320193-26-000026#173",
+    "0000320193-26-000026#260"
+   ],
+   "goldChunkIds": [
+    "0000320193-26-000026#259"
+   ],
+   "correct": true,
+   "citeOk": false
+  },
+  {
+   "id": "aapl-new-ceo",
+   "lang": "en",
+   "type": "event",
+   "answer": "John Ternus was appointed as Apple's new CEO [1]. The appointment took effect on September 1, 2026 [1].",
+   "refused": false,
+   "cited": [
+    1
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": null,
+   "llmMs": 37120,
+   "totalMs": 49745,
+   "goldRank": 1,
+   "citedChunkIds": [
+    "0001140361-26-015711#3"
+   ],
+   "goldChunkIds": [
+    "0001140361-26-015711#3"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "tsla-auto-rev",
+   "lang": "zh",
+   "type": "table",
+   "answer": "根据特斯拉2025年10-K公告，2025年汽车业务总收入为695.26亿美元 [1]。该收入由以下部分组成：汽车销售658.21亿美元、汽车监管积分19.93亿美元以及汽车租赁17.12亿美元 [1, 2]。",
+   "refused": false,
+   "cited": [
+    1,
+    2
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": "2025 年 → 报告期末 2025-12-31",
+   "llmMs": 59666,
+   "totalMs": 79563,
+   "goldRank": 1,
+   "citedChunkIds": [
+    "0001628280-26-003952#233",
+    "0001628280-26-003952#285"
+   ],
+   "goldChunkIds": [
+    "0001628280-26-003952#233",
+    "0001628280-26-003952#285"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "tsla-tariff",
+   "lang": "zh",
+   "type": "text",
+   "answer": "根据2026年10月22日发布的最新一期10-Q公告 [2]，美国政府的进口关税以及《一个宏大美丽法案》（OBBBA）的规定可能会显著增加电池电芯的费用 [2]。这将影响消费者的成本，并可能对消费者需求产生负面影响 [2]。",
+   "refused": false,
+   "cited": [
+    2
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": null,
+   "llmMs": 33518,
+   "totalMs": 50149,
+   "goldRank": 2,
+   "citedChunkIds": [
+    "0001628280-26-066775#130"
+   ],
+   "goldChunkIds": [
+    "0001628280-26-066775#130"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "meta-dap",
+   "lang": "zh",
+   "type": "text",
+   "answer": "Meta 2026 年 9 月的日均日活跃人数（DAP）为 36.4 亿 [1, 4]。这一数字较 2025 年 9 月的 35.4 亿增长了 3% [4]。需要注意的是，DAP 数据是基于内部用户账户活动计算的估计值，存在约 3% 的统计误差范围 [3, 5]。",
+   "refused": false,
+   "cited": [
+    1,
+    3,
+    4,
+    5
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": "2026-09-30 → 报告期末 2026-09-30",
+   "llmMs": 33963,
+   "totalMs": 52061,
+   "goldRank": 1,
+   "citedChunkIds": [
+    "0001628280-26-066773#10",
+    "0001628280-26-066773#147",
+    "0001628280-26-066773#165",
+    "0001628280-26-066773#166"
+   ],
+   "goldChunkIds": [
+    "0001628280-26-066773#147",
+    "0001628280-26-066773#166"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "meta-headcount",
+   "lang": "en",
+   "type": "text",
+   "answer": "Meta's headcount was 66,775 as of September 30, 2026 [1]. This represented a decrease of 15% year-over-year [1]. The reduction included an approximately 8,000 employee cut in May 2026 [3], and the marketing and sales functions saw an 18% decrease in headcount from September 30, 2025 to September 30, 2026 [2].",
+   "refused": false,
+   "cited": [
+    1,
+    2,
+    3
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": "2026-09-30 → 报告期末 2026-09-30",
+   "llmMs": 45741,
+   "totalMs": 62430,
+   "goldRank": 1,
+   "citedChunkIds": [
+    "0001628280-26-066773#138",
+    "0001628280-26-066773#147",
+    "0001628280-26-066773#184"
+   ],
+   "goldChunkIds": [
+    "0001628280-26-066773#147"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "googl-cloud",
+   "lang": "en",
+   "type": "text",
+   "answer": "Google Cloud revenues increased by $11.1 billion in the three months ended June 30, 2026 compared to the same period in 2025 [4]. This growth was primarily driven by Google Cloud Platform, largely from infrastructure and platform services [1]. Additionally, revenue recognition from the sale of TPU systems began in the second quarter of 2026 [1].",
+   "refused": false,
+   "cited": [
+    1,
+    4
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": "2026-06-30 → 报告期末 2026-06-30",
+   "llmMs": 52566,
+   "totalMs": 74433,
+   "goldRank": 1,
+   "citedChunkIds": [
+    "0001652044-26-000071#169",
+    "0001652044-26-000071#176"
+   ],
+   "goldChunkIds": [
+    "0001652044-26-000071#169",
+    "0001652044-26-000071#176"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "ko-unit-cases",
+   "lang": "zh",
+   "type": "text",
+   "answer": "根据公告，可口可乐系统在 2025 年共卖出 338 亿标准箱（unit cases）产品 [2, 3, 4]。",
+   "refused": false,
+   "cited": [
+    2,
+    3,
+    4
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": "2025 年 → 报告期末 2025-12-31",
+   "llmMs": 34194,
+   "totalMs": 54684,
+   "goldRank": 2,
+   "citedChunkIds": [
+    "0001628280-26-010047#28",
+    "0001628280-26-010047#330",
+    "0001628280-26-010047#331"
+   ],
+   "goldChunkIds": [
+    "0001628280-26-010047#28",
+    "0001628280-26-010047#330",
+    "0001628280-26-010047#331"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "jnj-im-sales",
+   "lang": "en",
+   "type": "text",
+   "answer": "Johnson & Johnson's Innovative Medicine segment sales in 2025 were $60.4 billion [1]. This represents a 6.0% increase from 2024, driven by operational growth of 5.3% and a positive currency impact of 0.7% [1]. Specifically, U.S. sales accounted for $36.3 billion (a 7.0% increase), while international sales were $24.1 billion (a 4.6% increase) [1].",
+   "refused": false,
+   "cited": [
+    1
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": "2025 年 → 报告期末 2025-12-28",
+   "llmMs": 55693,
+   "totalMs": 75327,
+   "goldRank": 1,
+   "citedChunkIds": [
+    "0000200406-26-000016#139"
+   ],
+   "goldChunkIds": [
+    "0000200406-26-000016#139"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "pg-sales",
+   "lang": "zh",
+   "type": "table",
+   "answer": "根据公告，宝洁（PG）2026 财年的净销售额为 870.32 亿美元 [1]。",
+   "refused": false,
+   "cited": [
+    1
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": "FY2026 → 报告期末 2026-06-30",
+   "llmMs": 38277,
+   "totalMs": 53364,
+   "goldRank": 1,
+   "citedChunkIds": [
+    "0000080424-26-000103#132"
+   ],
+   "goldChunkIds": [
+    "0000080424-26-000103#132",
+    "0000080424-26-000103#142",
+    "0000080424-26-000103#236",
+    "0000080424-26-000103#269"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "v-net-rev",
+   "lang": "zh",
+   "type": "table",
+   "answer": "根据公告，Visa 2026 财年（截至 2026 年 9 月 30 日）的净营收为 459.03 亿美元 [2, 3, 4]。",
+   "refused": false,
+   "cited": [
+    2,
+    3,
+    4
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": "FY2026 → 报告期末 2026-09-30",
+   "llmMs": 42501,
+   "totalMs": 58269,
+   "goldRank": 2,
+   "citedChunkIds": [
+    "0001403161-26-000134#218",
+    "0001403161-26-000134#228",
+    "0001403161-26-000134#359"
+   ],
+   "goldChunkIds": [
+    "0001403161-26-000134#218",
+    "0001403161-26-000134#228",
+    "0001403161-26-000134#231",
+    "0001403161-26-000134#299",
+    "0001403161-26-000134#359"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "wmt-comp",
+   "lang": "zh",
+   "type": "text",
+   "answer": "根据公告，沃尔玛美国（Walmart U.S.）在2026财年的可比销售额增长了4.3% [1]。这一增长主要由平均客单价和交易量的增长驱动，同时也反映了单位销量的增长以及所有商品品类的强劲表现 [1, 2]。",
+   "refused": false,
+   "cited": [
+    1,
+    2
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": "FY2026 → 报告期末 2026-01-31",
+   "llmMs": 39917,
+   "totalMs": 61951,
+   "goldRank": 1,
+   "citedChunkIds": [
+    "0000104169-26-000055#214",
+    "0000104169-26-000055#237"
+   ],
+   "goldChunkIds": [
+    "0000104169-26-000055#214",
+    "0000104169-26-000055#237"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "wmt-intl-ceo-pay",
+   "lang": "zh",
+   "type": "event",
+   "answer": "根据公告，Christopher Nicholas 的年基本工资为 1,000,000 美元 [1]。他于 2026 年 2 月起担任沃尔玛国际执行副总裁、总裁兼首席执行官 [4]。",
+   "refused": false,
+   "cited": [
+    1,
+    4
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": null,
+   "llmMs": 32911,
+   "totalMs": 45908,
+   "goldRank": 1,
+   "citedChunkIds": [
+    "0000104169-26-000023#8",
+    "0000104169-26-000055#64"
+   ],
+   "goldChunkIds": [
+    "0000104169-26-000023#8"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "jpm-awm-ni",
+   "lang": "zh",
+   "type": "table",
+   "answer": "根据2026年10月13日发布的公告（资料[3]），摩根大通资产与财富管理分部在截至2026年9月30日的九个月期间，最近一个季度（2026年第三季度）的净利润为18.43亿美元 [3]。",
+   "refused": false,
+   "cited": [
+    3
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": null,
+   "llmMs": 81666,
+   "totalMs": 97800,
+   "goldRank": 3,
+   "citedChunkIds": [
+    "0001628280-26-065582#96"
+   ],
+   "goldChunkIds": [
+    "0001628280-26-065582#48",
+    "0001628280-26-065582#96",
+    "0001628280-26-069523#128"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "jpm-nii",
+   "lang": "en",
+   "type": "text",
+   "answer": "JPMorgan Chase's reported net interest income for the third quarter of 2026 (ended September 30, 2026) was $27,036 million [1, 2, 4, 5]. On a managed basis, it was $27,145 million [1, 4].",
+   "refused": false,
+   "cited": [
+    1,
+    2,
+    4,
+    5
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": "2026 Q3 → 报告期末 2026-09-30",
+   "llmMs": 58039,
+   "totalMs": 79868,
+   "goldRank": 1,
+   "citedChunkIds": [
+    "0001628280-26-065582#133",
+    "0001628280-26-065582#24",
+    "0001628280-26-069523#492",
+    "0001628280-26-069523#70"
+   ],
+   "goldChunkIds": [
+    "0001628280-26-065582#133",
+    "0001628280-26-065582#24",
+    "0001628280-26-065582#42",
+    "0001628280-26-069523#23",
+    "0001628280-26-069523#26",
+    "0001628280-26-069523#345",
+    "0001628280-26-069523#492",
+    "0001628280-26-069523#70",
+    "0001628280-26-069523#711"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "intc-foundry",
+   "lang": "zh",
+   "type": "table",
+   "answer": "根据截至2025年12月27日的年度数据，英特尔Foundry分部在2025年的营业亏损为103.18亿美元 [1]。",
+   "refused": false,
+   "cited": [
+    1
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": "2025 年 → 报告期末 2025-12-27",
+   "llmMs": 31931,
+   "totalMs": 48616,
+   "goldRank": 1,
+   "citedChunkIds": [
+    "0000050863-26-000011#464"
+   ],
+   "goldChunkIds": [
+    "0000050863-26-000011#155",
+    "0000050863-26-000011#464"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "amd-dc",
+   "lang": "en",
+   "type": "table",
+   "answer": "AMD的Data Center部门在2025年的净收入为166亿美元（$16.6 billion）[1]。具体金额为16,635百万美元，较2024年的12,579百万美元增长了32% [1, 2]。这一增长主要得益于AMD EPYC™处理器和AMD Instinct™ GPU加速器的强劲需求 [1, 2]。",
+   "refused": false,
+   "cited": [
+    1,
+    2
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": "2025 年 → 报告期末 2025-12-27",
+   "llmMs": 51338,
+   "totalMs": 70731,
+   "goldRank": 1,
+   "citedChunkIds": [
+    "0000002488-26-000018#255",
+    "0000002488-26-000018#279"
+   ],
+   "goldChunkIds": [
+    "0000002488-26-000018#255",
+    "0000002488-26-000018#279",
+    "0000002488-26-000018#351"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "brk-float",
+   "lang": "zh",
+   "type": "text",
+   "answer": "截至2025年12月31日，伯克希尔·哈撒韦的保险浮存金约为1760亿美元 [1, 2]。这一数字较2024年末增加了50亿美元 [2]。",
+   "refused": false,
+   "cited": [
+    1,
+    2
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": "2025 年 → 报告期末 2025-12-31",
+   "llmMs": 31977,
+   "totalMs": 47251,
+   "goldRank": 1,
+   "citedChunkIds": [
+    "0001193125-26-083899#251",
+    "0001193125-26-085801#8"
+   ],
+   "goldChunkIds": [
+    "0001193125-26-083899#251",
+    "0001193125-26-083899#44",
+    "0001193125-26-085801#8"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "dis-experiences",
+   "lang": "zh",
+   "type": "text",
+   "answer": "根据公告，迪士尼2026财年体验（Experiences）分部的营业利润为111.91亿美元 [3]。该数据较2025财年的99.95亿美元增长了12% [1, 3]。",
+   "refused": false,
+   "cited": [
+    1,
+    3
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": "FY2026 → 报告期末 2026-10-03",
+   "llmMs": 33694,
+   "totalMs": 50113,
+   "goldRank": 1,
+   "citedChunkIds": [
+    "0001744489-26-000066#225",
+    "0001744489-26-000066#226"
+   ],
+   "goldChunkIds": [
+    "0001744489-26-000065#12",
+    "0001744489-26-000066#209",
+    "0001744489-26-000066#219",
+    "0001744489-26-000066#225",
+    "0001744489-26-000066#226",
+    "0001744489-26-000066#360"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "pfe-covid",
+   "lang": "zh",
+   "type": "text",
+   "answer": "根据2025年Form 10-K公告，辉瑞描述Comirnaty和Paxlovid的收入变化趋势如下：\n\n1. **总体趋势**：来自Comirnaty和Paxlovid的收入已大幅减少，且可能继续减少 [1]。\n2. **驱动因素**：\n   - Comirnaty等疫苗的需求具有季节性，预计秋季和冬季收入占比更大 [4]。\n   - Paxlovid的利用情况预计将跟随感染趋势，收入可能因COVID-19感染的时间、持续时间和严重程度而波动 [1]。\n   - 收入也可能因疫苗接种公共卫生建议的变化而变化 [4]。",
+   "refused": false,
+   "cited": [
+    1,
+    4
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": null,
+   "llmMs": 42333,
+   "totalMs": 60661,
+   "goldRank": 1,
+   "citedChunkIds": [
+    "0000078003-26-000026#184",
+    "0000078003-26-000026#314"
+   ],
+   "goldChunkIds": [
+    "0000078003-26-000026#184"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "xom-chem",
+   "lang": "zh",
+   "type": "text",
+   "answer": "根据公告，埃克森美孚2026年第三季度化工产品业务中，利润率（Margin）因素使盈利增加了3.6亿美元 [1]。该增长主要得益于北美乙烷原料优势的增加 [1]。",
+   "refused": false,
+   "cited": [
+    1
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": "2026 Q3 → 报告期末 2026-09-30",
+   "llmMs": 40334,
+   "totalMs": 59778,
+   "goldRank": 1,
+   "citedChunkIds": [
+    "0002115436-26-000020#90"
+   ],
+   "goldChunkIds": [
+    "0002115436-26-000020#90"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "nflx-ucan",
+   "lang": "zh",
+   "type": "table",
+   "answer": "根据2025年12月31日结束的年度数据，Netflix在2025年的美国和加拿大（UCAN）地区流媒体收入为19,957,152千美元 [1, 2]。",
+   "refused": false,
+   "cited": [
+    1,
+    2
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": "2025 年 → 报告期末 2025-12-31",
+   "llmMs": 52437,
+   "totalMs": 69878,
+   "goldRank": 1,
+   "citedChunkIds": [
+    "0001065280-26-000034#134",
+    "0001065280-26-000034#249"
+   ],
+   "goldChunkIds": [
+    "0001065280-26-000034#134",
+    "0001065280-26-000034#136",
+    "0001065280-26-000034#249"
+   ],
+   "correct": true,
+   "citeOk": true
+  },
+  {
+   "id": "neg-aapl-ceo-pay",
+   "lang": "zh",
+   "type": "negative",
+   "answer": "公告中没有找到相关信息",
+   "refused": true,
+   "cited": [],
+   "grounded": true,
+   "warnings": [],
+   "period": null,
+   "llmMs": 30734,
+   "totalMs": 40839,
+   "goldRank": null,
+   "citedChunkIds": [],
+   "goldChunkIds": [],
+   "correct": true
+  },
+  {
+   "id": "neg-amzn-india",
+   "lang": "zh",
+   "type": "negative",
+   "answer": "公告中没有找到相关信息",
+   "refused": true,
+   "cited": [],
+   "grounded": true,
+   "warnings": [],
+   "period": "2025 年 → 报告期末 2025-12-31",
+   "llmMs": 58946,
+   "totalMs": 71104,
+   "goldRank": null,
+   "citedChunkIds": [],
+   "goldChunkIds": [],
+   "correct": true
+  },
+  {
+   "id": "neg-nvda-age",
+   "lang": "zh",
+   "type": "negative",
+   "answer": "公告中没有找到相关信息。资料中仅列出了截至2026年2月20日的高管姓名及年龄 [2]，未提供全体员工的平均年龄数据。",
+   "refused": true,
+   "cited": [
+    2
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": null,
+   "llmMs": 26228,
+   "totalMs": 36344,
+   "goldRank": null,
+   "citedChunkIds": [
+    "0001045810-26-000021#62"
+   ],
+   "goldChunkIds": [],
+   "correct": true
+  },
+  {
+   "id": "neg-tsla-cybertruck",
+   "lang": "zh",
+   "type": "negative",
+   "answer": "公告中没有找到相关信息。资料仅提供了2025年汽车及服务和能源存储等分部的总毛利和总毛利率，未披露Cybertruck的具体单车数据 [1, 2]。",
+   "refused": true,
+   "cited": [
+    1,
+    2
+   ],
+   "grounded": true,
+   "warnings": [],
+   "period": "2025 年 → 报告期末 2025-12-31",
+   "llmMs": 37417,
+   "totalMs": 51946,
+   "goldRank": null,
+   "citedChunkIds": [
+    "0001628280-26-003952#237",
+    "0001628280-26-003952#238"
+   ],
+   "goldChunkIds": [],
+   "correct": true
+  }
+ ]
+}
