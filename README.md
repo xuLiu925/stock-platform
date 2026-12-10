@@ -48,7 +48,7 @@
    ```
 2. **本地开 SSH 隧道**（保持窗口开着）：
    ```powershell
-   ssh -N -L 23306:127.0.0.1:23306 -L 23800:127.0.0.1:23800 -L 26379:127.0.0.1:26379 -L 28080:127.0.0.1:28080 -L 23876:127.0.0.1:23876 -L 23911:127.0.0.1:23911 -L 23909:127.0.0.1:23909 -L 23881:127.0.0.1:23881 -L 23920:127.0.0.1:23920 -L 23561:127.0.0.1:23561 -L 23434:127.0.0.1:11434 -L 23848:127.0.0.1:23848 -L 24848:127.0.0.1:24848 -L 23849:127.0.0.1:23849 -L 23092:127.0.0.1:23092 -R 127.0.0.1:29999:127.0.0.1:9999 -R 127.0.0.1:29998:127.0.0.1:9998 <user>@<r730>
+   ssh -N -L 23306:127.0.0.1:23306 -L 23800:127.0.0.1:23800 -L 26379:127.0.0.1:26379 -L 28080:127.0.0.1:28080 -L 23876:127.0.0.1:23876 -L 23911:127.0.0.1:23911 -L 23909:127.0.0.1:23909 -L 23881:127.0.0.1:23881 -L 23920:127.0.0.1:23920 -L 23561:127.0.0.1:23561 -L 23434:127.0.0.1:11434 -L 23848:127.0.0.1:23848 -L 24848:127.0.0.1:24848 -L 23849:127.0.0.1:23849 -L 23092:127.0.0.1:23092 -L 23088:127.0.0.1:23088 -R 127.0.0.1:29999:127.0.0.1:9999 -R 127.0.0.1:29998:127.0.0.1:9998 <user>@<r730>
    ```
    `-R` 让服务器上的调度中心能回调本地的 XXL-JOB 执行器（29999 → collect-service 的 9999，29998 → filing-service 的 9998）。管理界面：XXL-JOB <http://127.0.0.1:28080>，RocketMQ 控制台 <http://127.0.0.1:23881>（账号 admin，密码是 `.env` 的 `ROCKETMQ_DASHBOARD_PASSWORD`），Kibana <http://127.0.0.1:23561>（账号 elastic，密码是 `.env` 的 `ELASTIC_PASSWORD`），Nacos 控制台 <http://127.0.0.1:23849>（账号 nacos，第一次打开时设置密码）。
 3. **本地配置密钥**：把 `stock-app/application-local.example.yml` 复制成 `application-local.yml`，填入 `.env` 里的 `MYSQL_PASSWORD`、`REDIS_PASSWORD`、`XXL_JOB_ACCESS_TOKEN`、`ES_APP_PASSWORD` 和 Nacos 管理员密码（该文件不进 Git）。抓 SEC 公告需要在 `.env` 里设置 `SEC_USER_AGENT`（名字和联系邮箱，SEC 的要求）。
@@ -363,11 +363,13 @@ filingSyncJob / POST /api/filings/sync
 - 拆出 **collect-service**（8084）：采集服务只负责取数，取到的数据按股票发 RocketMQ 消息 `market-data`，行情服务消费后写日线（upsert）、清缓存，排行防抖合并成一次重建。股票池和每只股票最后一个交易日改为调行情服务的内部接口。XXL-JOB 执行器端口 9999 / 反向隧道 29999 改由采集服务使用。演练：批次进行中停掉行情服务，6 只股票的采集照常完成，未消费的 3 条消息留在 Broker，行情服务重启后自动补上（其中一条正在消费时进程被停，经重试队列重新投递）。
 - **网关**（Spring Cloud Gateway，8080，行情服务让出 8080 改为 8081）：按路径转发到各服务（`lb://` 经 Nacos 找实例）；JWT 校验（oauth2-resource-server，HS256），按路径分公开 / 登录 / 管理员三级；删掉客户端传来的 `X-User-Id`，按令牌重新写入；路径规范化后任一段是 `internal` 就返回 404（`/api/../internal` 也挡住）；每个请求一个 `X-Request-Id` 并记访问日志。实测：伪造 `X-User-Id: 1` 加用户 902 的令牌提交回测，任务归 902，用户 1 查不到。
 - **Sentinel**：网关限流规则放 Nacos（`gateway-flow-rules`），改了实时生效：行情 300 QPS、公告搜索 150 QPS、问答每个 IP 每分钟 3 次，超限返回 429 JSON。实测把行情改成 5 QPS，40 个并发请求 5 个成功、35 个 429，改回 300 后 40 个全成功。回测服务调行情服务加熔断（资源 `market-series`，慢调用比例和异常比例两条规则，规则也在 Nacos），熔断打开后不再调用、按“可重试”处理，404 不计入熔断。
-- **Docker / CI**：一个通用的多阶段 `Dockerfile`（`--build-arg MODULE=`，BuildKit 缓存 Maven 仓库，Spring Boot 分层 jar，非 root 运行）；`deploy/docker-compose.apps.yml` 在 R730 上跑六个服务（host 网络，因为 Broker 宣告地址是 127.0.0.1；Nacos 命名空间 `r730` 和本地开发的实例隔开）。R730 上六个镜像都已构建成功（550 ~ 718 MB），**还没启动容器**。GitHub Actions：`mvn verify` 跑全部 69 个单元测试，然后逐个模块构建镜像（不推送）。不做自动部署：服务器没有公网 IP，由开发电脑执行 `scripts/deploy_apps.sh --up`。
+- **Docker / CI**：一个通用的多阶段 `Dockerfile`（`--build-arg MODULE=`，BuildKit 缓存 Maven 仓库，Spring Boot 分层 jar，非 root 运行）；`deploy/docker-compose.apps.yml` 在 R730 上跑六个服务（host 网络，因为 Broker 宣告地址是 127.0.0.1；Nacos 命名空间 `r730` 和本地开发的实例隔开）。R730 上已用容器运行（2026-12-10）：两个网关、五个服务、Nginx 共 8 个容器，开发电脑经隧道打开 <http://localhost:23088>。GitHub Actions：`mvn verify` 跑全部 69 个单元测试，然后逐个模块构建镜像（不推送）。不做自动部署：服务器没有公网 IP，由开发电脑执行 `scripts/deploy_apps.sh --up`。
 - **Kafka 价格提醒**（alert-service，8085）：R730 上加 Kafka 3.9.1（KRaft 单节点，127.0.0.1:23092）。模拟行情（围绕最近交易日收盘价、均值回归的随机游走，每秒每只股票一跳）→ `price-ticks`（3 分区，Key 为股票代码）→ 消费组 `alert-evaluator` 判断提醒 → `alert-notifications`（Key 为用户 ID）→ 消费组 `alert-notifier` 写通知表（按 `alert_id` 唯一键去重）。触发时先发通知再改状态，最坏重复通知、不会漏。消费失败重试 3 次后转到 `<topic>.DLT`。
 
 实测（2026-12-10，本地电脑跑七个服务，中间件在 R730，经 SSH 隧道）：
 - 价格提醒：AAPL 收盘 352.27，设 “≥ 352.97” 的提醒，约 4 秒后触发（第 89 跳，模拟价 357.0462）；从这一跳的时间到通知写入数据库 1.18 秒。“≤ 176.13” 那条保持生效中；不存在的股票返回 40400；不带令牌 401。两个消费组积压都是 0。
+- 容器部署后经 Nginx 全流程：回测（3 只股票、2018 年至今、布林带）526 ms 完成，价格提醒触发并写入通知，公告搜索 10 ms。
+- 故障演练（网关宕机）：在 R730 上以约每秒 20 个请求访问 Nginx，3 秒后 `docker stop` 掉一个网关（优雅停机用了 2.5 秒）：300 个请求全部 200，Nginx 日志里 53 次连接失败都换到另一个网关重试成功。
 - 故障演练（坏消息）：往 `price-ticks` 写一条不是 JSON 的消息，反序列化失败后进了 `price-ticks.DLT`，消费位点照常前进，分区没有被卡住。
 
 ## 前端
@@ -450,7 +452,7 @@ scripts/eval/             RAG 评测集（rag_eval_set.json）、评测脚本（
 - 服务被强制停止（没有从 Nacos 注销）后的十几秒里，网关仍会把请求转给已停止的实例，返回 500（连接被拒绝）。实测于重启 alert-service 时。
 - 价格提醒的行情是模拟的随机游走，不是真实行情；Kafka 单节点、1 副本、没开认证（只监听 127.0.0.1）。提醒规则缓存每 5 秒刷新，其他实例新建的提醒最多晚 5 秒生效。
 - 两个网关实例各自在内存里计数限流，实际放行量约为配置值的 2 倍（集群限流要部署 Sentinel Token Server）。
-- 容器部署（`deploy/docker-compose.apps.yml`）用 host 网络：XXL-JOB 执行器和 Sentinel 通信端口会监听所有网卡，靠服务器的 ufw（只放行 SSH）挡住外部访问。CI 不自动部署（服务器没有公网 IP）。
+- 容器部署（`deploy/docker-compose.apps.yml`）用 host 网络：XXL-JOB 执行器（23997、23998）只能监听所有网卡，部署后实测经 Tailscale 能连上（有访问令牌保护），需要在服务器上加防火墙规则（见“需要手动完成”）。Sentinel 的命令端口同样监听所有网卡且没有认证，已经去掉（不引入 `sentinel-transport-simple-http`，规则只从 Nacos 读）。CI 不自动部署（服务器没有公网 IP）。
 - XXL-JOB 失败告警还没配邮件。
 - RocketMQ 单 NameServer、单 Broker，没有开 ACL（只监听 127.0.0.1）；异步刷盘，断电可能丢最近的消息，没有“超时未完成任务”的补偿扫描。
 - 回测只做多、日线级别，不考虑停牌和涨跌停，没有仓位管理和再平衡。
@@ -468,8 +470,8 @@ scripts/eval/             RAG 评测集（rag_eval_set.json）、评测脚本（
 
 ## 需要手动完成
 
-0. **XXL-JOB 采集任务换到 collect-service 执行器**（拆出采集服务后必须做，否则每日采集任务找不到执行器）：在 R730 的 `/data/stock-platform` 执行 `bash scripts/xxl-job/split_collect_executor.sh`。
-0. **用容器部署 Java 服务**（可选）：先在 R730 的 `.env` 里加 `NACOS_PASSWORD`、`GATEWAY_JWT_SECRET`，在 Nacos 控制台建命名空间 `r730`，然后在本地执行 `bash scripts/deploy_apps.sh --up`。之后本地开发时设 `XXL_JOB_ENABLED=false`、`STOCK_ALERT_SIMULATOR_ENABLED=false`，避免和服务器上的实例抢任务、重复推行情。
+0. **挡住 XXL-JOB 执行器端口**（需要 sudo）：在 R730 上执行 `sudo ufw insert 1 deny 23997:23998/tcp`。规则只拦外部来的连接，本机回环（调度中心回调执行器）不受影响；执行后从开发电脑 `curl -m 4 http://<r730>:23997/` 应该超时。
+0. **服务器上已经跑着容器时在本地开发**：本地启动的服务设 `XXL_JOB_ENABLED=false`、`STOCK_ALERT_SIMULATOR_ENABLED=false`，避免和服务器上的实例抢采集任务、重复推行情；本地实例注册在 Nacos 的 public 命名空间，和服务器上的 r730 互相发现不到。发版：`bash scripts/deploy_apps.sh --up [服务名…]`。
 1. **修改 XXL-JOB 调度中心默认密码**：打开 <http://127.0.0.1:28080>，用 `admin` / `123456` 登录后立即修改（右上角“修改密码”）。
 2. 在 R730 上执行 `crontab -e`，加入一行（每天 02:40 UTC 备份）：
 ```

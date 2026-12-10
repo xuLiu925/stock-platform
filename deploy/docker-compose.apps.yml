@@ -32,7 +32,6 @@ services:
       SERVER_PORT: 23080
       JAVA_OPTS: -Xmx384m -XX:+ExitOnOutOfMemoryError
       GATEWAY_JWT_SECRET: ${GATEWAY_JWT_SECRET:?在 .env 里设置 GATEWAY_JWT_SECRET（至少 32 个字符）}
-      SPRING_CLOUD_SENTINEL_TRANSPORT_PORT: 23719
     # 镜像里不一定有 curl，用 bash 的 /dev/tcp 发一个最简单的 HTTP 请求，响应里有 UP 就算健康
     healthcheck: &health
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/23080 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
@@ -53,7 +52,6 @@ services:
       SERVER_PORT: 23086
       JAVA_OPTS: -Xmx384m -XX:+ExitOnOutOfMemoryError
       GATEWAY_JWT_SECRET: ${GATEWAY_JWT_SECRET:?在 .env 里设置 GATEWAY_JWT_SECRET（至少 32 个字符）}
-      SPRING_CLOUD_SENTINEL_TRANSPORT_PORT: 23720
     healthcheck:
       <<: *health
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/23086 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
@@ -118,7 +116,6 @@ services:
       SERVER_PORT: 23083
       JAVA_OPTS: -Xmx512m -XX:+ExitOnOutOfMemoryError
       DB_PASSWORD: ${MYSQL_PASSWORD}
-      SPRING_CLOUD_SENTINEL_TRANSPORT_PORT: 23721
     healthcheck:
       <<: *health
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/23083 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]

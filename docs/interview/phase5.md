@@ -1,6 +1,6 @@
 # 第 5 阶段面试问答：拆微服务、网关、部署
 
-进度：多模块改造、Nacos、拆出 filing / backtest / collect 三个服务（单体剩下的就是行情服务）、网关、Sentinel、Docker / CI、Kafka 价格提醒都已完成。容器镜像已在 R730 上构建，还没有用容器替换本地运行的服务。
+进度：多模块改造、Nacos、拆出 filing / backtest / collect 三个服务（单体剩下的就是行情服务）、网关、Sentinel、Docker / CI、Kafka 价格提醒都已完成。服务已用容器部署在 R730 上（两个网关 + 五个服务 + Nginx）。
 
 ## 1. 拆分方案
 
@@ -262,7 +262,7 @@ HS256 是对称密钥，签发方和所有校验方共用一个密钥，任何�
 JDK 10 以后 JVM 能识别容器的内存限制。我显式设 `-Xmx` 并留出一部分给元空间、线程栈、直接内存（堆大约是容器限制的一半到 60%），否则堆用满之前容器就被 OOM Killer 杀掉，日志里什么都看不到。另外加 `-XX:+ExitOnOutOfMemoryError`，OOM 了直接退出，让 Docker 重启，而不是半死不活地继续跑。
 
 **Q：为什么用 host 网络？**
-RocketMQ Broker 向 NameServer 注册的地址是 127.0.0.1:23911（为了让开发电脑经隧道访问），容器用桥接网络的话，容器里的 127.0.0.1 是容器自己，连不上 Broker。用 host 网络最简单，代价是端口隔离没了：XXL-JOB 执行器和 Sentinel 的通信端口会监听所有网卡，靠服务器防火墙挡住。更好的做法是 Broker 配两个监听地址（内部和外部各一个）。
+RocketMQ Broker 向 NameServer 注册的地址是 127.0.0.1:23911（为了让开发电脑经隧道访问），容器用桥接网络的话，容器里的 127.0.0.1 是容器自己，连不上 Broker。用 host 网络最简单，代价是端口隔离没了：XXL-JOB 执行器和 Sentinel 的命令端口只能监听所有网卡（见下面“部署时踩的坑”）。更好的做法是 Broker 配两个监听地址（内部和外部各一个）。
 
 **Q：CI 为什么不自动部署？**
 服务器在内网（只有 Tailscale 地址），GitHub 托管的机器连不到。要自动部署可以在服务器上装一个自托管 Runner，或者推镜像到仓库、服务器定时拉取（类似 Watchtower）。目前部署由开发电脑执行脚本，脚本只打包 Git 管理的文件（`git ls-files`），本地的密钥文件不会被带上去。
@@ -323,3 +323,21 @@ Vite 打包出的 js / css 文件名带内容哈希，内容变了文件名就�
 
 **Q：前端有哪些安全上的考虑？**
 公告搜索的高亮片段来自 SEC 原文，ES 只给关键词加 `<em>`，不能直接 `v-html`，否则原文里的标签会被执行（XSS）。做法是先整段转义，再只把 `<em>` 放回来。令牌目前存 localStorage，一旦有 XSS 就能被读走，正式做法是登录接口下发 HttpOnly + SameSite 的 Cookie（这时要防 CSRF）。外链加 `rel="noopener noreferrer"`。
+
+## 13. 部署到 R730：踩的坑和演练
+
+部署：`scripts/deploy_apps.sh --up` 把 Git 管理的文件同步到服务器，构建镜像后 `docker compose up -d --wait`（等健康检查全部通过才返回）。两个网关、五个服务、Nginx 共 8 个容器，HTTP 端口都只监听 127.0.0.1。
+
+**坑 1：本地能启动，容器里 Flyway 校验失败**
+stock-app 的 V3~V5 随服务拆走了，历史表里还有记录。我当时配了 `ignore-migration-patterns: "*:missing"`，本地一直正常。容器里第一次启动就报 “applied migration not resolved locally: 3”。
+原因有两层：一是本地 `target/classes` 里还留着 V3~V5 的旧产物（`git mv` 移走了源文件，但没有 `mvn clean`），本地启动时 Flyway 其实找得到这三个脚本，忽略规则从来没生效过；二是这几条记录的版本号比本地最大的 V2 还高，Flyway 把它们归为 future，不是 missing，报错文字一样。改成 `*:future` 后，我先用同一个镜像一次性起容器验证，再重新部署。教训：发布前要用干净的构建（CI 或 `mvn clean`）验证；以后本服务新增迁移必须从 V6 开始编号。
+
+**坑 2：只监听 127.0.0.1 的约定被两个组件打破**
+部署后用 `ss -ltn` 检查，HTTP 端口都是 127.0.0.1，但 Sentinel 的命令端口和 XXL-JOB 执行器端口是 `*`。从开发电脑经 Tailscale 一试，两个都能连上：Sentinel 命令端口没有认证，能直接改限流规则；XXL-JOB 执行器有访问令牌。看字节码确认两者都不支持指定监听地址（Sentinel 是 `new ServerSocket(port, backlog)`，XXL-JOB 是 Netty 的 `bind(port)`）。
+处理：Sentinel 的规则本来就从 Nacos 读，用不到命令端口，直接排除 `sentinel-transport-simple-http` 依赖，端口消失，限流仍然生效（实测第 5 次问答请求返回 429）。XXL-JOB 执行器必须有端口（调度中心要回调），只能靠主机防火墙拦外部连接。教训：配置文件里写的“只监听本机”要部署后用 `ss` 和外部连接实际验证。
+
+**演练：停掉一个网关**
+在 R730 上以约每秒 20 个请求访问 Nginx，3 秒后 `docker stop` 一个网关（SIGTERM，优雅停机 2.5 秒）：300 个请求全部成功，Nginx 记了 53 次连接失败，都换到另一个网关重试成功了。网关重新启动后自动回到 upstream（被摘掉 10 秒后 Nginx 会再试）。
+
+**Q：`docker stop` 时 Spring Boot 做了什么？**
+Docker 先发 SIGTERM，默认等 10 秒再 SIGKILL。Spring Boot（3.4 起默认优雅停机）收到后：Web 服务器停止接收新请求，等进行中的请求处理完；Spring 容器关闭时 Nacos 客户端注销实例，MQ 消费者停止拉取。所以入口必须是 `exec java`（Dockerfile 里用了 `exec`），让 Java 成为 1 号进程直接收到信号；如果被 `sh` 包着而没有 `exec`，信号到不了 Java，10 秒后被强杀，就会出现前面本地重启时“十几秒 500”的问题。

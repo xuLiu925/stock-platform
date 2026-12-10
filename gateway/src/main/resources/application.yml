@@ -24,9 +24,6 @@ spring:
     # 没部署 Sentinel 控制台：规则以 Nacos 为准，控制台改的规则不会写回 Nacos，反而容易不一致。
     sentinel:
       eager: true
-      transport:
-        # 本机的 Sentinel 命令端口（查看实时指标：curl localhost:8719/cnode?id=market），只监听本机
-        port: 8719
       datasource:
         gw-flow:
           nacos:

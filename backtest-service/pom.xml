@@ -61,6 +61,19 @@
         <dependency>
             <groupId>com.alibaba.cloud</groupId>
             <artifactId>spring-cloud-starter-alibaba-sentinel</artifactId>
+            <!-- 不要 Sentinel 的命令端口（simple-http）：它用 new ServerSocket(port) 监听所有网卡、没有认证，
+                 能连上的人可以直接改规则；部署到 R730 后实测经 Tailscale 能访问到。规则从 Nacos 读，用不到控制台推送 -->
+            <exclusions>
+                <exclusion>
+                    <groupId>com.alibaba.csp</groupId>
+                    <artifactId>sentinel-transport-simple-http</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <!-- Spring Cloud Alibaba 的自动配置引用了这里的 TransportConfig，原来随 simple-http 传递进来，去掉后要显式引入 -->
+        <dependency>
+            <groupId>com.alibaba.csp</groupId>
+            <artifactId>sentinel-transport-common</artifactId>
         </dependency>
         <dependency>
             <groupId>com.alibaba.csp</groupId>

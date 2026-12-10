@@ -54,10 +54,17 @@
         <rocketmq-proto.version>2.0.4</rocketmq-proto.version>
         <fastjson.version>1.2.83</fastjson.version>
         <guava.version>32.0.1-jre</guava.version>
+        <!-- 和 Spring Cloud Alibaba 2025.0.0.0 带的 Sentinel 版本一致（它的 BOM 不管 sentinel-transport-common） -->
+        <sentinel.version>1.8.9</sentinel.version>
     </properties>
 
     <dependencyManagement>
         <dependencies>
+            <dependency>
+                <groupId>com.alibaba.csp</groupId>
+                <artifactId>sentinel-transport-common</artifactId>
+                <version>${sentinel.version}</version>
+            </dependency>
             <dependency>
                 <groupId>com.example</groupId>
                 <artifactId>stock-common</artifactId>

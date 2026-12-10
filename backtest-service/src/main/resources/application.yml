@@ -38,8 +38,6 @@ spring:
       eager: true
       filter:
         enabled: false
-      transport:
-        port: 8721
       datasource:
         degrade:
           nacos:
