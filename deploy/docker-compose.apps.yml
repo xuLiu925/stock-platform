@@ -41,6 +41,35 @@ services:
       retries: 5
       start_period: 60s
 
+  # 第二个网关实例：网关无状态（令牌自校验、限流规则在 Nacos），可以直接多开，由 Nginx 轮询
+  # 注意 Sentinel 限流计数在每个实例的内存里，两个实例时实际放行量约为配置值的 2 倍（集群限流需要 Token Server）
+  gateway-2:
+    <<: *common
+    image: stock-platform/gateway:latest
+    mem_limit: 768m
+    depends_on: { gateway: { condition: service_started } }
+    environment:
+      <<: *env
+      SERVER_PORT: 23086
+      JAVA_OPTS: -Xmx384m -XX:+ExitOnOutOfMemoryError
+      GATEWAY_JWT_SECRET: ${GATEWAY_JWT_SECRET:?在 .env 里设置 GATEWAY_JWT_SECRET（至少 32 个字符）}
+      SPRING_CLOUD_SENTINEL_TRANSPORT_PORT: 23720
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/23086 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
+
+  nginx:
+    <<: *common
+    build: { context: .., dockerfile: deploy/nginx/Dockerfile }
+    image: stock-platform/nginx:latest
+    mem_limit: 128m
+    depends_on: { gateway: { condition: service_healthy } }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:23088/nginx-health"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+
   stock-app:
     <<: *common
     build: { context: .., args: { MODULE: stock-app } }

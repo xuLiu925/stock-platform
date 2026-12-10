@@ -14,7 +14,7 @@ UP=""; if [[ "${1:-}" == "--up" ]]; then UP=1; shift; fi
 SERVICES="$*"
 
 cd "$(dirname "$0")/.."
-MODULES="stock-common stock-app filing-service backtest-service collect-service alert-service gateway"
+MODULES="stock-common stock-app filing-service backtest-service collect-service alert-service gateway frontend"
 # 用 git ls-files 打包：已跟踪 + 未跟踪但没被忽略的文件。被 .gitignore 忽略的 application-local.yml、target/ 不会带上
 git ls-files -z -co --exclude-standard pom.xml Dockerfile .dockerignore deploy $MODULES \
   | tar czf - --null -T - \

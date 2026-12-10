@@ -1,6 +1,8 @@
 # 构建上下文里不要带密钥和本地产物
 **/application-local.yml
 **/target/
+**/node_modules/
+frontend/dist/
 **/logs/
 .env
 .git/

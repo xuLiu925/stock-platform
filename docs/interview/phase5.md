@@ -299,3 +299,27 @@ Key 用股票代码，同一个 Key 总是进同一个分区，一个分区同�
 
 **Q：多实例部署时模拟行情会不会重复推？**
 会，所以推送有开关（`stock.alert.simulator.enabled`），只让一个实例推。消费端不受影响：同一个消费组里的多个实例自动分配分区。真实场景里行情来自外部行情源，由专门的接入服务推送。
+
+## 12. 前端和 Nginx
+
+做了什么：Vue 3 + Vite + ECharts 的四个页面（行情 K 线和排行、回测报告和净值曲线、价格提醒、公告搜索）。Nginx 提供静态页面，`/api` 反向代理到两个网关实例。
+
+**Q：Nginx 和 Spring Cloud Gateway 都能做反向代理，为什么两个都要？**
+分工不同。Nginx 在最外面：静态资源、TLS、gzip、连接管理，对网关做负载均衡和故障切换，几乎不懂业务。网关在里面：按服务名路由（从 Nacos 拿实例）、鉴权、限流、熔断，需要懂业务规则，用 Java 写也方便和其他服务共用代码。网关本身是多实例的，前面总得有一个固定的入口把流量分给它们，这个入口就是 Nginx（云上一般是 SLB / ALB）。
+
+**Q：Nginx 怎么把请求分给两个网关？一个挂了会怎样？**
+`upstream` 里两个实例，默认轮询。`max_fails=2 fail_timeout=10s`：10 秒内失败 2 次就暂时摘掉，10 秒后再试。`proxy_next_upstream error timeout http_502 http_503`：一个实例连不上或返回 502 / 503，换另一个重试。POST 这类非幂等请求，Nginx 默认只在连接都没建立起来时才重试（这时请求肯定没发出去），避免重复提交。问答接口单独关掉重试，否则一次超时会让推理再跑一遍。
+
+**Q：经过 Nginx 后，后端怎么拿到用户真实 IP？踩过什么坑？**
+Nginx 用 `proxy_set_header X-Real-IP $remote_addr` 写入真实 IP，注意是覆盖不是追加，客户端自己带的头不算数。网关原来按 TCP 对端地址限流（问答每个 IP 每分钟 3 次），前面加了 Nginx 后对端都是 127.0.0.1，所有用户会共用 3 次。
+第一反应是开 Spring 的 `server.forward-headers-strategy=framework`，按 `X-Forwarded-For` 改写对端地址。本地一测，带这个头的问答请求全部 500：改写出来的是“未解析”的 `InetSocketAddress`（`getAddress()` 为 null），Sentinel 1.8.9 取 IP 时直接调 `getAddress().getHostAddress()`，空指针。我自己的访问日志也是同样的写法，一起出错。
+最后的做法：不改写对端地址；Sentinel 规则改成按请求头 `X-Real-IP` 计数（`parseStrategy=2`）；网关加一个 WebFilter，没有这个头时（直接访问网关的本地开发）用对端地址补上。实测（2026-12-10，本地）：IP A 第 5 次开始 429，IP B 和不带头的请求各自独立计数。信任这个头的前提是网关只能被 Nginx 和本机访问。
+
+**Q：静态资源怎么做缓存？发版后用户会不会拿到旧页面？**
+Vite 打包出的 js / css 文件名带内容哈希，内容变了文件名就变，所以 `/assets/` 设一年的强缓存（`immutable`）。`index.html` 设 `no-cache`（每次都向服务器确认），发版后它引用的是新文件名，用户刷新一次就拿到新版本。另外前端用 history 路由，`/backtest` 这种路径服务器上没有对应文件，`try_files $uri $uri/ /index.html` 统一返回 index.html 交给前端路由处理。
+
+**Q：Nginx 配置里有什么容易踩的坑？**
+`add_header` 的继承：location 里只要写了一个 `add_header`，server 级别的 `add_header` 就全部不生效了，所以安全响应头要在每个写了 `add_header` 的 location 里重复写一遍。还有 `proxy_pass` 带不带结尾的 `/` 行为不同（带了会替换掉匹配的前缀），长连接要配 `proxy_http_version 1.1` 并清掉 `Connection` 头。
+
+**Q：前端有哪些安全上的考虑？**
+公告搜索的高亮片段来自 SEC 原文，ES 只给关键词加 `<em>`，不能直接 `v-html`，否则原文里的标签会被执行（XSS）。做法是先整段转义，再只把 `<em>` 放回来。令牌目前存 localStorage，一旦有 XSS 就能被读走，正式做法是登录接口下发 HttpOnly + SameSite 的 Cookie（这时要防 CSRF）。外链加 `rel="noopener noreferrer"`。

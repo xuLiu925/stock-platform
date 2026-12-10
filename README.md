@@ -381,6 +381,7 @@ cd frontend; npm install; npm run dev     # http://localhost:5173，/api 经 Vit
 
 几个设计点：
 - 同源：开发时 Vite 代理、部署后 Nginx 反向代理 `/api` 到网关，浏览器看来都是同一个源，不需要 CORS。
+- 部署：`deploy/nginx/Dockerfile` 先用 Node 构建，再把 `dist/` 放进 Nginx 镜像。Nginx 监听 R730 的 127.0.0.1:23088，轮询两个网关实例（23080、23086），一个挂了自动换另一个；开发电脑加隧道 `-L 23088:127.0.0.1:23088` 后打开 <http://localhost:23088>。
 - 公告高亮片段来自 SEC 原文，先整段 HTML 转义，再只放行 `<em>`，避免 `v-html` 带来的 XSS。
 - 回测提交带 `Idempotency-Key`，重复点击或超时重试不会提交两个任务。
 - 页面按路由懒加载，ECharts 按需引入、单独打包（约 560 KB，gzip 后 187 KB）。
@@ -391,6 +392,7 @@ cd frontend; npm install; npm run dev     # http://localhost:5173，/api 经 Vit
 ```
 pom.xml                   父工程：模块列表，统一管理 Spring Boot / Spring Cloud / Spring Cloud Alibaba 和各依赖的版本
 docker-compose.yml        MySQL + Redis + XXL-JOB 调度中心 + RocketMQ + ES + Kibana + Nacos + Kafka + 采集服务（部署在 R730）
+deploy/nginx/             Nginx 配置（静态页面、/api 反向代理到两个网关、问答长超时）和前端 + Nginx 镜像
 Dockerfile                所有 Java 服务共用的多阶段构建（--build-arg MODULE=<模块名>），分层 jar、非 root 用户
 deploy/docker-compose.apps.yml  在 R730 上用容器跑六个 Java 服务（host 网络，Nacos 命名空间 r730，端口 23080 ~ 23085）
 .github/workflows/ci.yml  CI：编译、单元测试、逐个模块构建镜像（不推送、不自动部署）
@@ -447,6 +449,7 @@ scripts/eval/             RAG 评测集（rag_eval_set.json）、评测脚本（
 - 网关只校验令牌，没有登录 / 注册和用户表（令牌用脚本签发）；对称密钥（HS256），所有校验方都要持有同一个密钥，改成非对称（RS256）后服务只需要公钥。下游服务信任网关写的 `X-User-Id`，绕过网关直连服务端口就能伪造，所以服务端口只绑 127.0.0.1。
 - 服务被强制停止（没有从 Nacos 注销）后的十几秒里，网关仍会把请求转给已停止的实例，返回 500（连接被拒绝）。实测于重启 alert-service 时。
 - 价格提醒的行情是模拟的随机游走，不是真实行情；Kafka 单节点、1 副本、没开认证（只监听 127.0.0.1）。提醒规则缓存每 5 秒刷新，其他实例新建的提醒最多晚 5 秒生效。
+- 两个网关实例各自在内存里计数限流，实际放行量约为配置值的 2 倍（集群限流要部署 Sentinel Token Server）。
 - 容器部署（`deploy/docker-compose.apps.yml`）用 host 网络：XXL-JOB 执行器和 Sentinel 通信端口会监听所有网卡，靠服务器的 ufw（只放行 SSH）挡住外部访问。CI 不自动部署（服务器没有公网 IP）。
 - XXL-JOB 失败告警还没配邮件。
 - RocketMQ 单 NameServer、单 Broker，没有开 ACL（只监听 127.0.0.1）；异步刷盘，断电可能丢最近的消息，没有“超时未完成任务”的补偿扫描。
