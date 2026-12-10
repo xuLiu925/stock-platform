@@ -16,22 +16,28 @@
 ```
 本地电脑                                  R730（/data/stock-platform，docker compose）
 ┌──────────────────────┐  SSH -L 正向    ┌──────────────────────────────────────────┐
-│ Spring Boot :8080    │ ──────────────▶ │ MySQL 8.0           127.0.0.1:23306       │
-│  采集调度（线程池）  │                 │ Redis 7.4           127.0.0.1:26379       │
-│  查询/排行/自选股    │                 │ collector (FastAPI) 127.0.0.1:23800       │
-│  回测：事务生产者    │                 │ RocketMQ NameServer 127.0.0.1:23876       │
-│        消费者+线程池 │                 │ RocketMQ Broker     127.0.0.1:23911/23909 │
-│  公告：同步、索引消费│                 │ RocketMQ 控制台     127.0.0.1:23881       │
-│        搜索、RAG 问答│                 │ Elasticsearch 8     127.0.0.1:23920       │
-│  XXL-JOB 执行器 :9999│ ◀────────────── │ Kibana              127.0.0.1:23561       │
-└──────────────────────┘  SSH -R 反向    │ xxl-job-admin       127.0.0.1:28080       │
-                         29999 → 9999    │   （主机网络，经 127.0.0.1:29999 回调执行器）│
-                                         │ Ollama（共用，非本项目部署）127.0.0.1:11434│
-                                         │   本地经 23434 访问                       │
+│ gateway :8080 入口   │ ──────────────▶ │ MySQL 8.0           127.0.0.1:23306       │
+│  JWT、Sentinel 限流  │                 │ Redis 7.4           127.0.0.1:26379       │
+│ stock-app :8081 行情 │                 │ Kafka 3.9（KRaft）  127.0.0.1:23092       │
+│  查询/排行/自选股    │                 │                                          │
+│ alert-service :8085  │                 │                                          │
+│  模拟行情、价格提醒  │                 │                                          │
+│  消费 market-data    │                 │ collector (FastAPI) 127.0.0.1:23800       │
+│ collect-service :8084│                 │ RocketMQ NameServer 127.0.0.1:23876       │
+│  XXL-JOB 执行器 :9999│                 │ RocketMQ Broker     127.0.0.1:23911/23909 │
+│ backtest-service:8083│                 │ RocketMQ 控制台     127.0.0.1:23881       │
+│  事务生产者、消费者  │                 │ Elasticsearch 8     127.0.0.1:23920       │
+│  日线经 Feign 取     │                 │ Kibana              127.0.0.1:23561       │
+│ filing-service :8082 │                 │ Nacos               127.0.0.1:23848/24848 │
+│  公告同步、索引、RAG │                 │ xxl-job-admin       127.0.0.1:28080       │
+│  XXL-JOB 执行器 :9998│ ◀────────────── │   （主机网络，经 29999 / 29998 回调执行器）│
+└──────────────────────┘  SSH -R 反向    │ Ollama（共用，非本项目部署）127.0.0.1:11434│
+                29999 / 29998 → 本地     │   本地经 23434 访问                       │
                                          └──────────────────────────────────────────┘
 ```
 
 - 中间件放在服务器上（本地电脑配置有限），端口只绑定 `127.0.0.1`，不对公网开放，本地通过 SSH 隧道访问。
+- 所有服务注册到 Nacos，服务之间用 OpenFeign 调用；外部请求只走网关（8080），`/internal/**` 网关不转发。
 - Python 服务只负责“取数并转成统一格式”，入库、重试、调度都在 Java 端。Java 只依赖 `MarketDataSource` 接口。
 
 ## 快速开始
@@ -42,9 +48,9 @@
    ```
 2. **本地开 SSH 隧道**（保持窗口开着）：
    ```powershell
-   ssh -N -L 23306:127.0.0.1:23306 -L 23800:127.0.0.1:23800 -L 26379:127.0.0.1:26379 -L 28080:127.0.0.1:28080 -L 23876:127.0.0.1:23876 -L 23911:127.0.0.1:23911 -L 23909:127.0.0.1:23909 -L 23881:127.0.0.1:23881 -L 23920:127.0.0.1:23920 -L 23561:127.0.0.1:23561 -L 23434:127.0.0.1:11434 -L 23848:127.0.0.1:23848 -L 24848:127.0.0.1:24848 -L 23849:127.0.0.1:23849 -R 127.0.0.1:29999:127.0.0.1:9999 -R 127.0.0.1:29998:127.0.0.1:9998 <user>@<r730>
+   ssh -N -L 23306:127.0.0.1:23306 -L 23800:127.0.0.1:23800 -L 26379:127.0.0.1:26379 -L 28080:127.0.0.1:28080 -L 23876:127.0.0.1:23876 -L 23911:127.0.0.1:23911 -L 23909:127.0.0.1:23909 -L 23881:127.0.0.1:23881 -L 23920:127.0.0.1:23920 -L 23561:127.0.0.1:23561 -L 23434:127.0.0.1:11434 -L 23848:127.0.0.1:23848 -L 24848:127.0.0.1:24848 -L 23849:127.0.0.1:23849 -L 23092:127.0.0.1:23092 -R 127.0.0.1:29999:127.0.0.1:9999 -R 127.0.0.1:29998:127.0.0.1:9998 <user>@<r730>
    ```
-   `-R` 让服务器上的调度中心能回调本地的 XXL-JOB 执行器（29999 → stock-app 的 9999，29998 → filing-service 的 9998）。管理界面：XXL-JOB <http://127.0.0.1:28080>，RocketMQ 控制台 <http://127.0.0.1:23881>（账号 admin，密码是 `.env` 的 `ROCKETMQ_DASHBOARD_PASSWORD`），Kibana <http://127.0.0.1:23561>（账号 elastic，密码是 `.env` 的 `ELASTIC_PASSWORD`），Nacos 控制台 <http://127.0.0.1:23849>（账号 nacos，第一次打开时设置密码）。
+   `-R` 让服务器上的调度中心能回调本地的 XXL-JOB 执行器（29999 → collect-service 的 9999，29998 → filing-service 的 9998）。管理界面：XXL-JOB <http://127.0.0.1:28080>，RocketMQ 控制台 <http://127.0.0.1:23881>（账号 admin，密码是 `.env` 的 `ROCKETMQ_DASHBOARD_PASSWORD`），Kibana <http://127.0.0.1:23561>（账号 elastic，密码是 `.env` 的 `ELASTIC_PASSWORD`），Nacos 控制台 <http://127.0.0.1:23849>（账号 nacos，第一次打开时设置密码）。
 3. **本地配置密钥**：把 `stock-app/application-local.example.yml` 复制成 `application-local.yml`，填入 `.env` 里的 `MYSQL_PASSWORD`、`REDIS_PASSWORD`、`XXL_JOB_ACCESS_TOKEN`、`ES_APP_PASSWORD` 和 Nacos 管理员密码（该文件不进 Git）。抓 SEC 公告需要在 `.env` 里设置 `SEC_USER_AGENT`（名字和联系邮箱，SEC 的要求）。
    首次部署 XXL-JOB 时在服务器上执行 `bash scripts/xxl-job/init_db.sh` 建库；首次部署 RocketMQ 后执行 `bash scripts/rocketmq/create_topics.sh` 建 Topic（Broker 关闭了自动创建）。
 4. **构建并启动应用**：第 5 阶段起是 Maven 多模块（根目录 `pom.xml` 管理版本，`stock-common` 是公共代码），先在根目录安装一次，再在 `stock-app/` 启动（IDEA 里打开根目录的 `pom.xml`，运行配置的工作目录仍是 `stock-app/`）：
@@ -59,15 +65,42 @@
    ```powershell
    cd filing-service; mvn spring-boot:run
    ```
+   回测服务同理（端口 8083，`backtest-service/application-local.yml` 只需要数据库和 Nacos 密码）。它通过 Nacos 找行情服务取日线，所以要先启动 stock-app：
+   ```powershell
+   cd backtest-service; mvn spring-boot:run
+   ```
+   采集服务同理（端口 8084，XXL-JOB 执行器 9999；`collect-service/application-local.yml` 需要数据库、Redis、Nacos 密码和 XXL-JOB 令牌），同样要先启动 stock-app：
+   ```powershell
+   cd collect-service; mvn spring-boot:run
+   ```
+   价格提醒服务（端口 8085，`alert-service/application-local.yml` 需要数据库和 Nacos 密码；Kafka 走隧道 23092）。同一时间只能有一个实例推模拟行情，服务器上已经部署了的话，本地启动前设 `STOCK_ALERT_SIMULATOR_ENABLED=false`：
+   ```powershell
+   cd alert-service; mvn spring-boot:run
+   ```
+   最后启动网关（端口 8080，`gateway/application-local.yml` 写 `gateway.auth.jwt-secret`（至少 32 个字符的随机串）和 Nacos 密码）：
+   ```powershell
+   cd gateway; mvn spring-boot:run
+   ```
    Flyway 自动建表，启动时把 `application.yml` 中的股票池写入 `stock` 表。
 
 ## 接口
 
-行情、自选股、回测、采集在单体 `stock-app`（8080）；公告搜索和问答在 `filing-service`（8082）。加网关之前分别访问两个端口。
+统一从网关 `http://localhost:8080` 访问，网关按路径转发：行情、排行、自选股 → `stock-app`（8081）；采集 → `collect-service`（8084）；回测 → `backtest-service`（8083）；公告搜索和问答 → `filing-service`（8082）；价格提醒 → `alert-service`（8085）。
+
+鉴权（网关上做，JWT HS256）：
+- 行情、排行、公告搜索和问答公开；
+- 自选股、回测、价格提醒要登录：请求头 `Authorization: Bearer <token>`。表格里写的 `X-User-Id` 由网关根据令牌的 `sub` 填写，客户端自己传的会被网关删掉；
+- 采集、公告同步 / 重建索引等运维接口要管理员令牌（`scope` 含 `admin`），普通用户 403。
+
+开发时用脚本签发令牌（密钥读环境变量 `GATEWAY_JWT_SECRET` 或 `gateway/application-local.yml`）：
+```powershell
+$env:TOKEN = python scripts/dev_token.py --user 1          # 加 --admin 签发管理员令牌
+curl.exe -H "Authorization: Bearer $env:TOKEN" localhost:8080/api/watchlist
+```
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/api/collect/backfill?start=2015-01-01&symbols=AAPL,MSFT` | 历史回补，异步执行，立即返回批次号；不传 symbols 表示全部 |
+| POST | `/api/collect/backfill?start=2015-01-01&symbols=AAPL,MSFT` | 历史回补，异步执行，立即返回批次号；不传 symbols 表示全部。`/api/collect/**` 都在 collect-service（8084） |
 | POST | `/api/collect/daily` | 每日增量：从库里最后一个交易日的下一天开始拉 |
 | GET | `/api/collect/batches/{batchId}` | 查看批次中每只股票的状态、条数、重试次数、错误 |
 | GET | `/api/stocks` | 股票列表 |
@@ -79,6 +112,9 @@
 | POST | `/api/backtests`（请求头 `X-User-Id`，可选 `Idempotency-Key`） | 提交回测，立即返回 202 和任务 ID；同一个幂等键重复提交返回 200 和原任务 |
 | GET | `/api/backtests/{id}?curve=false`（请求头 `X-User-Id`） | 任务状态和报告；`curve=true` 附带每日净值曲线 |
 | GET | `/api/backtests?limit=20`（请求头 `X-User-Id`） | 我最近的回测任务 |
+| POST | `/api/alerts`（请求头 `X-User-Id`） | 新建价格提醒，`{"symbol":"AAPL","direction":"ABOVE\|BELOW","targetPrice":360}`；每人最多 20 条生效中的提醒 |
+| GET / DELETE | `/api/alerts`、`/api/alerts/{id}`（请求头 `X-User-Id`） | 我的提醒 / 取消提醒 |
+| GET | `/api/alerts/notifications`（请求头 `X-User-Id`） | 收到的提醒通知（基于**模拟行情**，不是真实价格） |
 | GET | `/api/backtests/strategies` | 可用策略和默认参数 |
 
 | GET | `/api/filings?symbol=&form=&status=&page=1&size=20` | 公告列表（MySQL）；以下 `/api/filings/**` 都在 filing-service（8082） |
@@ -96,7 +132,7 @@
 `X-User-Id` 是临时的用户标识（还没有登录系统），第 5 阶段由网关鉴权后注入。
 
 ```bash
-curl "localhost:8080/api/stocks/AAPL/daily?start=2020-08-27&end=2020-09-01"
+curl "localhost:8080/api/stocks/AAPL/daily?start=2020-08-27&end=2020-09-01"   # 经网关；直连行情服务是 8081
 ```
 ```json
 {"code":0,"message":"ok","data":{"total":4,"page":1,"size":100,"records":[
@@ -108,7 +144,7 @@ curl "localhost:8080/api/stocks/AAPL/daily?start=2020-08-27&end=2020-09-01"
 2020-08-31 AAPL 一拆四：价格是原始价，涨跌幅按拆股换算前收盘价，显示真实的 +3.39%，而不是“跌 74%”。
 
 ```bash
-curl -X POST localhost:8080/api/backtests -H "X-User-Id: 1" -H "Content-Type: application/json" \
+curl -X POST localhost:8080/api/backtests -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"strategy":"ma_cross","params":{"short":20,"long":60},"symbols":["AAPL","MSFT"],"start":"2016-01-04","end":"2026-12-04"}'
 ```
 可选字段：`initialCash`（默认 100000）、`feeRate`、`slippageRate`（默认都是 0.0005）。策略：`ma_cross`（双均线）、`bollinger`（布林带均值回归）、`buy_hold`（买入持有）。
@@ -314,7 +350,7 @@ filingSyncJob / POST /api/filings/sync
 
 故障演练（ES 宕机、向量模型和大模型不可用、错误引用、切换别名、重复同步）的过程和结果见 [面试问答第 7 节](docs/interview/phase4.md#7-故障演练)。
 
-## 阶段 5：拆微服务、网关、部署（进行中）
+## 阶段 5：拆微服务、网关、部署、Kafka
 
 计划拆成 collect / market / backtest / filing 四个服务加 Spring Cloud Gateway，用 Spring Cloud Alibaba（Nacos 注册和配置、OpenFeign、Sentinel）。每张表只归一个服务写：回测读行情改成调接口，采集写完改成发消息通知行情服务。拆分方案和理由见[面试问答](docs/interview/phase5.md)。
 
@@ -323,27 +359,49 @@ filingSyncJob / POST /api/filings/sync
 - R730 上部署 Nacos 3.0.3（单机、内置存储、开启鉴权），端口 23848 / 24848 / 23849，只绑 127.0.0.1。
 - `stock-app` 接入 Nacos 注册（`NACOS_ENABLED=false` 可关闭）。
 - 拆出第一个服务 **filing-service**（8082）：公告同步、ES、RAG 整体搬走。股票池改为用 OpenFeign 经 Nacos 调行情服务查询；配置只留公告用得到的部分；Flyway 用独立历史表；XXL-JOB 用独立执行器（9998，反向隧道 29998）。拆分后 RAG 检索评测和拆分前完全一致（Hit@5 100%，MRR@5 0.92）。
+- 拆出 **backtest-service**（8083）：回测不再直接查 `stock_daily`、`corporate_action`，改成调行情服务的内部接口 `GET /internal/market/stocks/{symbol}/series`（不复权日线 + 拆股分红一次返回，复权仍由回测引擎算）。生产者组、消费者组、Topic 不变。同一组参数（20 只股票、2015-03-02 ~ 2026-12-04、布林带）拆分前后的报告逐字节一致（净值曲线、成交、分股票统计的 MD5 都相同）。
+- 拆出 **collect-service**（8084）：采集服务只负责取数，取到的数据按股票发 RocketMQ 消息 `market-data`，行情服务消费后写日线（upsert）、清缓存，排行防抖合并成一次重建。股票池和每只股票最后一个交易日改为调行情服务的内部接口。XXL-JOB 执行器端口 9999 / 反向隧道 29999 改由采集服务使用。演练：批次进行中停掉行情服务，6 只股票的采集照常完成，未消费的 3 条消息留在 Broker，行情服务重启后自动补上（其中一条正在消费时进程被停，经重试队列重新投递）。
+- **网关**（Spring Cloud Gateway，8080，行情服务让出 8080 改为 8081）：按路径转发到各服务（`lb://` 经 Nacos 找实例）；JWT 校验（oauth2-resource-server，HS256），按路径分公开 / 登录 / 管理员三级；删掉客户端传来的 `X-User-Id`，按令牌重新写入；路径规范化后任一段是 `internal` 就返回 404（`/api/../internal` 也挡住）；每个请求一个 `X-Request-Id` 并记访问日志。实测：伪造 `X-User-Id: 1` 加用户 902 的令牌提交回测，任务归 902，用户 1 查不到。
+- **Sentinel**：网关限流规则放 Nacos（`gateway-flow-rules`），改了实时生效：行情 300 QPS、公告搜索 150 QPS、问答每个 IP 每分钟 3 次，超限返回 429 JSON。实测把行情改成 5 QPS，40 个并发请求 5 个成功、35 个 429，改回 300 后 40 个全成功。回测服务调行情服务加熔断（资源 `market-series`，慢调用比例和异常比例两条规则，规则也在 Nacos），熔断打开后不再调用、按“可重试”处理，404 不计入熔断。
+- **Docker / CI**：一个通用的多阶段 `Dockerfile`（`--build-arg MODULE=`，BuildKit 缓存 Maven 仓库，Spring Boot 分层 jar，非 root 运行）；`deploy/docker-compose.apps.yml` 在 R730 上跑六个服务（host 网络，因为 Broker 宣告地址是 127.0.0.1；Nacos 命名空间 `r730` 和本地开发的实例隔开）。R730 上六个镜像都已构建成功（550 ~ 718 MB），**还没启动容器**。GitHub Actions：`mvn verify` 跑全部 69 个单元测试，然后逐个模块构建镜像（不推送）。不做自动部署：服务器没有公网 IP，由开发电脑执行 `scripts/deploy_apps.sh --up`。
+- **Kafka 价格提醒**（alert-service，8085）：R730 上加 Kafka 3.9.1（KRaft 单节点，127.0.0.1:23092）。模拟行情（以最近交易日收盘价为起点的随机游走，每秒每只股票一跳）→ `price-ticks`（3 分区，Key 为股票代码）→ 消费组 `alert-evaluator` 判断提醒 → `alert-notifications`（Key 为用户 ID）→ 消费组 `alert-notifier` 写通知表（按 `alert_id` 唯一键去重）。触发时先发通知再改状态，最坏重复通知、不会漏。消费失败重试 3 次后转到 `<topic>.DLT`。
+
+实测（2026-12-10，本地电脑跑七个服务，中间件在 R730，经 SSH 隧道）：
+- 价格提醒：AAPL 收盘 352.27，设 “≥ 352.97” 的提醒，约 4 秒后触发（第 89 跳，模拟价 357.0462）；从这一跳的时间到通知写入数据库 1.18 秒。“≤ 176.13” 那条保持生效中；不存在的股票返回 40400；不带令牌 401。两个消费组积压都是 0。
+- 故障演练（坏消息）：往 `price-ticks` 写一条不是 JSON 的消息，反序列化失败后进了 `price-ticks.DLT`，消费位点照常前进，分区没有被卡住。
 
 ## 目录
 
 ```
 pom.xml                   父工程：模块列表，统一管理 Spring Boot / Spring Cloud / Spring Cloud Alibaba 和各依赖的版本
-docker-compose.yml        MySQL + Redis + XXL-JOB 调度中心 + RocketMQ + ES + Kibana + Nacos + 采集服务（部署在 R730）
+docker-compose.yml        MySQL + Redis + XXL-JOB 调度中心 + RocketMQ + ES + Kibana + Nacos + Kafka + 采集服务（部署在 R730）
+Dockerfile                所有 Java 服务共用的多阶段构建（--build-arg MODULE=<模块名>），分层 jar、非 root 用户
+deploy/docker-compose.apps.yml  在 R730 上用容器跑六个 Java 服务（host 网络，Nacos 命名空间 r730，端口 23080 ~ 23085）
+.github/workflows/ci.yml  CI：编译、单元测试、逐个模块构建镜像（不推送、不自动部署）
+gateway/                  网关（8080）：路由、JWT 鉴权、屏蔽 /internal、请求 ID 和访问日志、Sentinel 限流（规则在 Nacos）
+alert-service/            价格提醒（8085）：模拟行情 → Kafka price-ticks → 判断提醒条件 → alert-notifications → 写通知
 rocketmq-conf/            Broker 配置
 collector-py/             Python 采集服务（FastAPI + yfinance + AKShare；sec.py 抓 SEC 公告）
 stock-common/             公共代码（统一响应、错误码、全局异常处理、美东交易日时钟、价格计算、XXL-JOB 执行器配置），各服务共用
-stock-app/                Spring Boot 单体：行情、排行、自选股、回测、采集（第 5 阶段逐步拆成多个服务）
-  datasource/             MarketDataSource 接口、HTTP 实现、主备切换、限流
-  collect/                采集调度、写库、分布式锁
-  market/                 实体、Mapper、查询服务和接口
+stock-app/                行情服务（8081，拆分后留下的部分）：行情查询、排行、自选股、缓存；消费 market-data 写日线
+  market/                 实体、Mapper、查询服务和接口；/internal/market/** 给其他服务调用（网关不转发）
   cache/                  Redis 键、缓存工具（互斥重建、空值）、降级开关
   rank/                   涨跌 / 成交量排行
   watchlist/              自选股
-  job/                    XXL-JOB 任务（执行器配置在 stock-common）
+  market/ingest/          消费采集服务的行情数据：写库（upsert）、清缓存、合并排行重建（防抖）
+  resources/db/migration  Flyway 建表脚本
+collect-service/          采集服务（8084）：XXL-JOB 调度（执行器 9999）、数据源主备和限流；取到的数据发 RocketMQ 给行情服务
+  datasource/             MarketDataSource 接口、HTTP 实现、主备切换、限流
+  collect/                采集调度、分布式锁、MarketDataPublisher（发 market-data 消息）
+  collect/client/         MarketClient（Feign 查股票池和每只股票最后一个交易日）
+  collect/job/            XXL-JOB 任务（每日更新、历史回补）
+  resources/db/migration  采集任务表（独立的 Flyway 历史表 flyway_schema_history_collect）
+backtest-service/         回测服务（8083）：提交（事务消息）、消费执行、报告；日线通过 Feign 向行情服务获取
   backtest/engine/        回测引擎（纯计算，不依赖 Spring）：K 线、防未来数据的价格序列、指标、组合合并
   backtest/strategy/      策略（双均线、布林带、买入持有、故障演练用策略）和注册表
   backtest/service/       提交（事务消息）、本地事务和回查、消费、死信、执行和生产者预热
-  resources/db/migration  Flyway 建表脚本
+  backtest/client/        MarketClient（Feign）和 MarketData（把行情服务的错误翻译成“重试 / 不重试”）
+  resources/db/migration  回测表（独立的 Flyway 历史表 flyway_schema_history_backtest）
 filing-service/           公告服务（8082）：SEC 公告同步、ES 索引、搜索和 RAG 问答；股票池通过 Feign 向行情服务查询
   filing/client/          采集服务的 SEC 接口；MarketClient（Feign 调行情服务查股票池）
   filing/config/          公告服务自己的配置（FilingProperties）、线程池、Redisson
@@ -354,8 +412,11 @@ filing-service/           公告服务（8082）：SEC 公告同步、ES 索引�
   filing/rag/             向量化（熔断）、混合检索（RRF）、问答、引用校验
   resources/es/           索引 mapping（v1、v2）
 scripts/deploy_r730.sh    同步到 R730（不覆盖 .env 和数据目录）
+scripts/deploy_apps.sh    把源码同步到 R730 并构建 Java 服务镜像；--up 启动容器
+scripts/dev_token.py      签发开发用 JWT
+scripts/nacos/            Sentinel 规则（网关限流、回测熔断）和发布到 Nacos 的脚本
 scripts/xxl-job/          XXL-JOB 建库脚本（官方 3.5.0 表结构 + 本项目的执行器和任务）
-scripts/rocketmq/         创建 Topic（回测、公告索引，以及可读的死信 Topic）
+scripts/rocketmq/         创建 Topic（回测、公告索引、行情数据，以及可读的死信 Topic）
 scripts/bench/            慢查询实验、接口压测、回测压测、搜索和问答压测（rag_bench.py）
 scripts/eval/             RAG 评测集（rag_eval_set.json）、评测脚本（rag_eval.py）和每次评测的结果（results/）
 ```
@@ -366,7 +427,9 @@ scripts/eval/             RAG 评测集（rag_eval_set.json）、评测脚本（
 - 股票池从配置文件移除股票时不会自动停用。
 - 采集服务是单点（见故障演练）。
 - Redis、XXL-JOB 调度中心都是单实例，没有哨兵 / 集群；执行器经 SSH 反向隧道注册，隧道断了调度就失败。
-- 用户标识暂用请求头 `X-User-Id`，没有鉴权（第 5 阶段由网关处理）。
+- 网关只校验令牌，没有登录 / 注册和用户表（令牌用脚本签发）；对称密钥（HS256），所有校验方都要持有同一个密钥，改成非对称（RS256）后服务只需要公钥。下游服务信任网关写的 `X-User-Id`，绕过网关直连服务端口就能伪造，所以服务端口只绑 127.0.0.1。
+- 价格提醒的行情是模拟的随机游走，不是真实行情；Kafka 单节点、1 副本、没开认证（只监听 127.0.0.1）。提醒规则缓存每 5 秒刷新，其他实例新建的提醒最多晚 5 秒生效。
+- 容器部署（`deploy/docker-compose.apps.yml`）用 host 网络：XXL-JOB 执行器和 Sentinel 通信端口会监听所有网卡，靠服务器的 ufw（只放行 SSH）挡住外部访问。CI 不自动部署（服务器没有公网 IP）。
 - XXL-JOB 失败告警还没配邮件。
 - RocketMQ 单 NameServer、单 Broker，没有开 ACL（只监听 127.0.0.1）；异步刷盘，断电可能丢最近的消息，没有“超时未完成任务”的补偿扫描。
 - 回测只做多、日线级别，不考虑停牌和涨跌停，没有仓位管理和再平衡。
@@ -384,6 +447,8 @@ scripts/eval/             RAG 评测集（rag_eval_set.json）、评测脚本（
 
 ## 需要手动完成
 
+0. **XXL-JOB 采集任务换到 collect-service 执行器**（拆出采集服务后必须做，否则每日采集任务找不到执行器）：在 R730 的 `/data/stock-platform` 执行 `bash scripts/xxl-job/split_collect_executor.sh`。
+0. **用容器部署 Java 服务**（可选）：先在 R730 的 `.env` 里加 `NACOS_PASSWORD`、`GATEWAY_JWT_SECRET`，在 Nacos 控制台建命名空间 `r730`，然后在本地执行 `bash scripts/deploy_apps.sh --up`。之后本地开发时设 `XXL_JOB_ENABLED=false`、`STOCK_ALERT_SIMULATOR_ENABLED=false`，避免和服务器上的实例抢任务、重复推行情。
 1. **修改 XXL-JOB 调度中心默认密码**：打开 <http://127.0.0.1:28080>，用 `admin` / `123456` 登录后立即修改（右上角“修改密码”）。
 2. 在 R730 上执行 `crontab -e`，加入一行（每天 02:40 UTC 备份）：
 ```
