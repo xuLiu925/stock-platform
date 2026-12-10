@@ -33,7 +33,8 @@ public class RequestLogFilter implements GlobalFilter, Ordered {
         long t0 = System.nanoTime();
         return chain.filter(mutated).doFinally(signal -> {
             Route route = mutated.getAttribute(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR);
-            log.info("{} {} {} -> {} {} {}ms", id, mutated.getRequest().getMethod(), mutated.getRequest().getURI().getRawPath(),
+            log.info("{} {} {} {} -> {} {} {}ms", id, mutated.getRequest().getHeaders().getFirst(ClientIpFilter.HEADER),
+                    mutated.getRequest().getMethod(), mutated.getRequest().getURI().getRawPath(),
                     route == null ? "-" : route.getId(), mutated.getResponse().getStatusCode(),
                     (System.nanoTime() - t0) / 1_000_000);
         });

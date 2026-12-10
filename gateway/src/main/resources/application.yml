@@ -1,5 +1,8 @@
 server:
   port: 8080
+  # 不开 forward-headers-strategy：开了以后对端地址被改写成“未解析”的 InetSocketAddress，
+  # Sentinel 1.8.9 按客户端 IP 限流时取 getAddress().getHostAddress() 会空指针，问答接口全部 500。
+  # 真实客户端 IP 改由 Nginx 写入 X-Real-IP，见 ClientIpFilter
 
 # 统一入口（原来单体的 8080 让给网关，单体 stock-app 改到 8081）。
 # JWT 密钥放 gateway/application-local.yml（gateway.auth.jwt-secret，不进 Git）或环境变量 GATEWAY_JWT_SECRET

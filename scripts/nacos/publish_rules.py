@@ -6,7 +6,8 @@ Nacos 密码读环境变量 NACOS_PASSWORD，没有则读 stock-app/application-
 
 规则文件说明（JSON 不能写注释，写在这里）：
 - gateway-flow-rules：网关限流，resource 是路由 ID。grade=1 按 QPS；intervalSec 统计窗口（秒）；
-  paramItem.parseStrategy=0 表示按客户端 IP 分别计数（filing-ask：每个 IP 每 60 秒 3 次）。
+  paramItem.parseStrategy=2 + fieldName=X-Real-IP 表示按请求头 X-Real-IP（客户端真实 IP，由 Nginx 写入、网关补全）分别计数
+  （filing-ask：每个 IP 每 60 秒 3 次）。不用 parseStrategy=0（对端地址）：前面有 Nginx 时对端都是 127.0.0.1。
 - backtest-degrade-rules：回测调行情服务的熔断。grade=0 慢调用比例（count=最大 RT 毫秒，slowRatioThreshold=慢调用比例）；
   grade=1 异常比例（count=比例）。minRequestAmount 统计窗口内至少几个请求才判断，timeWindow 熔断时长（秒）。
 """

@@ -26,7 +26,8 @@
     "controlBehavior": 0,
     "burst": 0,
     "paramItem": {
-      "parseStrategy": 0
+      "parseStrategy": 2,
+      "fieldName": "X-Real-IP"
     }
   }
 ]
