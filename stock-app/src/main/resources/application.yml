@@ -40,9 +40,12 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
-    # V3（回测表）、V4、V5（公告表）随回测服务、公告服务拆走了，历史表里还留着这几条记录；
-    # 不忽略的话 Flyway 校验时会报 “applied migration not resolved locally” 而启动失败
-    ignore-migration-patterns: "*:missing"
+    # V3（回测表）、V4、V5（公告表）随回测服务、公告服务拆走了，历史表里还留着这几条记录。
+    # 它们的版本号比本地最大的 V2 还高，Flyway 把它们算作 future（不是 missing），
+    # 报错文字同样是 “applied migration not resolved locally”，所以要忽略的是 *:future。
+    # 当初写成 *:missing 没发现，是因为本地 target/classes 里还留着 V3~V5 的旧产物（没有 mvn clean），
+    # 第一次用干净构建的容器部署时才暴露。以后本服务新增迁移必须从 V6 开始编号，否则会和历史记录冲突。
+    ignore-migration-patterns: "*:future"
   jackson:
     time-zone: UTC
 
