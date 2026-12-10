@@ -1,6 +1,6 @@
 package com.example.stock.filing.rag;
 
-import com.example.stock.config.StockProperties;
+import com.example.stock.filing.config.FilingProperties;
 import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
@@ -18,10 +18,10 @@ public class EmbeddingService {
 
     private final EmbeddingModel indexModel;
     private final EmbeddingModel queryModel;
-    private final StockProperties.Rag cfg;
+    private final FilingProperties.Rag cfg;
     private volatile long openUntil = 0L;
 
-    public EmbeddingService(EmbeddingModel indexModel, EmbeddingModel queryModel, StockProperties.Rag cfg) {
+    public EmbeddingService(EmbeddingModel indexModel, EmbeddingModel queryModel, FilingProperties.Rag cfg) {
         this.indexModel = indexModel;
         this.queryModel = queryModel;
         this.cfg = cfg;

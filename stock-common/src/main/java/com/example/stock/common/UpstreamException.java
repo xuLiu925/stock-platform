@@ -1,4 +1,4 @@
-package com.example.stock.datasource;
+package com.example.stock.common;
 
 import lombok.Getter;
 

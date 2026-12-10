@@ -1,6 +1,6 @@
 """RAG 评测（只用标准库）。评测集：scripts/eval/rag_eval_set.json。
 
-用法（应用在本地 8080 运行）：
+用法（公告服务 filing-service 在本地 8082 运行；地址可用环境变量 FILING_BASE 改）：
     python scripts/eval/rag_eval.py retrieval                # 检索评测：每题几秒（查询改写要调一次大模型）
     python scripts/eval/rag_eval.py retrieval --no-rewrite   # 关掉查询改写做对比
     python scripts/eval/rag_eval.py answer                   # 端到端：每题几十秒（CPU 推理），36 题约半小时
@@ -29,7 +29,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-BASE = "http://127.0.0.1:8080/api/filings"
+# 公告接口在公告服务 filing-service（8082）；加了网关后可以设 FILING_BASE 走网关
+BASE = os.environ.get("FILING_BASE", "http://127.0.0.1:8082/api/filings")
 HERE = os.path.dirname(os.path.abspath(__file__))
 NOT_FOUND = "公告中没有找到相关信息"
 

@@ -3,7 +3,11 @@
 # 密码和令牌从 .env 读取，不会打印。库已存在时直接退出，不会覆盖。
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-set -a; . ./.env; set +a
+# 不用 `. ./.env`：.env 里有带空格、没加引号的值（如 SEC_USER_AGENT），当成 shell 脚本执行会出错；只按行取需要的变量
+env_get() { grep -m1 "^$1=" .env | cut -d= -f2-; }
+MYSQL_ROOT_PASSWORD="$(env_get MYSQL_ROOT_PASSWORD)"
+XXL_JOB_ACCESS_TOKEN="$(env_get XXL_JOB_ACCESS_TOKEN)"
+XXL_JOB_DB_PASSWORD="$(env_get XXL_JOB_DB_PASSWORD)"
 
 root_sql() {
   docker compose exec -T -e MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql mysql -uroot "$@"

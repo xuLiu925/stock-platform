@@ -21,6 +21,7 @@
     <modules>
         <module>stock-common</module>
         <module>stock-app</module>
+        <module>filing-service</module>
     </modules>
 
     <properties>

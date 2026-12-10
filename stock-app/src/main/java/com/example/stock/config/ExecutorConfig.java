@@ -54,16 +54,6 @@ public class ExecutorConfig {
                 new ThreadPoolExecutor.CallerRunsPolicy());
     }
 
-    /**
-     * 公告同步：单线程、队列长度 1。同步受 SEC 限流约束，并行没有意义；
-     * 另外还有 Redis 锁保证同一时间只有一个同步，这里的 AbortPolicy 只是兜底。
-     */
-    @Bean(destroyMethod = "shutdown")
-    public ThreadPoolExecutor filingSyncExecutor() {
-        return new ThreadPoolExecutor(1, 1, 60, TimeUnit.SECONDS, new ArrayBlockingQueue<>(1),
-                namedThreadFactory("filing-sync-"), new ThreadPoolExecutor.AbortPolicy());
-    }
-
     /** 延迟双删的第二次删除用。单线程即可：任务只是一条 DEL */
     @Bean(destroyMethod = "shutdown")
     public ScheduledExecutorService cacheEvictScheduler() {

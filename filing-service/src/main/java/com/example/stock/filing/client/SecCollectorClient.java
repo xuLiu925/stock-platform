@@ -1,7 +1,7 @@
 package com.example.stock.filing.client;
 
-import com.example.stock.config.StockProperties;
-import com.example.stock.datasource.UpstreamException;
+import com.example.stock.filing.config.FilingProperties;
+import com.example.stock.common.UpstreamException;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
@@ -18,7 +18,7 @@ public class SecCollectorClient {
 
     private final RestClient client;
 
-    public SecCollectorClient(StockProperties props) {
+    public SecCollectorClient(FilingProperties props) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(props.collector().connectTimeout());
         // 10-K 正文几 MB，下载加解析可能要十几秒

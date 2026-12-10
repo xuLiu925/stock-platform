@@ -1,6 +1,6 @@
 # 第 5 阶段面试问答：拆微服务、网关、部署
 
-进度：多模块改造、Nacos 部署、单体注册到 Nacos 已完成；拆服务、网关、故障演练、Docker / CI/CD、Kafka 还没做。
+进度：多模块改造、Nacos 部署、单体注册到 Nacos、拆出 filing-service 已完成；backtest、collect 的拆分，网关、故障演练、Docker / CI/CD、Kafka 还没做。
 
 ## 1. 拆分方案
 
@@ -86,3 +86,37 @@ Nacos 出过多次未授权访问的漏洞，默认不开鉴权时任何能连�
 
 **Q：服务正常停止和被 kill -9，Nacos 里有什么不同？**
 正常停止时 Spring 会调用注销，实例立刻消失；kill -9 来不及注销，要等服务端发现 gRPC 连接断开才删除。这段时间里调用方可能还拿到这个实例，所以调用方要有超时和重试（下一步 Feign 演练）。
+
+## 5. 拆出 filing-service（第一个服务）
+
+做法：
+- `filing` 包整体 `git mv` 到新模块 `filing-service`，包名不变。启动类放在 `com.example.stock` 下，组件扫描覆盖 stock-common 里的全局异常处理和 XXL-JOB 执行器配置。端口 8082，单体还在 8080（加网关前分别访问）。
+- **配置**：单体的 `StockProperties` 里行情、缓存、回测、公告、RAG 都在一起；公告服务只带自己用的 `FilingProperties`（collector / filing / rag），单体删掉 filing、rag 两段。
+- **股票池**：以前直接读单体配置里的 pool；现在 stock 表归行情服务，公告服务用 OpenFeign 调 `GET /api/stocks`，服务名 `stock-app` 由 LoadBalancer 从 Nacos 解析成地址。超时设成连接 2 秒、读 5 秒。
+- **数据库**：同一个 MySQL 实例和库，公告服务只读写 `sec_filing`、`sec_filing_content`。
+- **Flyway**：公告服务用自己的历史表 `flyway_schema_history_filing`，原来的 V4、V5 合并成 V1（`CREATE TABLE IF NOT EXISTS`，带上 V5 加的列）。单体删掉 V4、V5，配置 `ignore-migration-patterns: "*:missing"`。
+- **XXL-JOB**：执行器配置移到 stock-common（`@ConditionalOnClass`，依赖是 optional），每个服务是独立的执行器：公告服务 appname `filing-service`、端口 9998，调度中心经反向隧道 29998 回调。调度中心里新建执行器、把公告同步任务挂过去的 SQL 在 `scripts/xxl-job/split_filing_executor.sql`。
+  执行时还踩了个小坑：脚本原来用 `. ./.env` 读密码，但 `.env` 里 `SEC_USER_AGENT` 的值带空格、没加引号，当成 shell 执行就报错（`set -e` 让脚本在执行 SQL 之前就退出了，没有改到一半）。改成按行 grep 需要的变量，`init_db.sh` 一起改了。执行后调度中心的注册表里两个执行器都在（`127.0.0.1:29999`、`127.0.0.1:29998`），从 R730 访问 29998 的心跳接口返回 200。
+- **RocketMQ**：生产者组改成 `filing-producer`（单体里是回测的 `backtest-producer`）；消费者组、Topic 不变，所以拆分前没消费完的消息由公告服务接着消费。
+- 评测脚本、压测脚本的地址改成环境变量 `FILING_BASE`，默认指向 8082。
+
+验证（2026-12-10）：
+- 两个服务都注册到 Nacos：`stock-app 127.0.0.1:8080`、`filing-service 127.0.0.1:8082`，都是 healthy。
+- 单体 Flyway：`Successfully validated 5 migrations`、`Schema is up to date`，没有因为 V4、V5 缺失而失败。公告服务：新建历史表、基线 0、执行 V1（表已存在，不受影响）。公告 337 篇、全部 INDEXED，和拆分前一样。
+- Feign：`POST /api/filings/sync?symbols=ZZZZ` 返回 `40400 不在股票池中: ZZZZ`，说明股票池是从行情服务查到的（本地已经没有 pool 配置）。
+- RAG 检索评测（32 题）：Hit@1 84%、Hit@5 100%、MRR@5 0.92，和拆分前完全一致。
+
+**踩坑：拆完后单体的 /api/filings 返回 500**
+拆走以后单体里这个路径不存在了，期望 404，实际返回 500 并打了 ERROR 日志。原因是 Spring 6.1 起，找不到路径抛 `NoResourceFoundException`，全局异常处理没有单独处理它，落进了兜底的 `Exception` 分支。请求方法不对（`HttpRequestMethodNotSupportedException`）也一样。这个问题拆分前就有，只是没人访问不存在的路径。补了两个处理：40404 接口不存在、40500 方法不支持。
+
+**Q：为什么股票池不直接在公告服务里再配一份？**
+两份配置迟早不一致：行情服务加了一只股票，公告服务忘了改，就悄悄少抓。股票表归行情服务，别的服务要用就问它。代价是公告同步依赖行情服务：行情服务挂了同步直接失败（503），不退回本地列表。同步是每天一次的批处理，失败会报警、第二天自动重跑，比用一份过期的列表安全。
+
+**Q：Feign 调用经过了哪些步骤？**
+接口上的 `@FeignClient(name = "stock-app")` 在启动时生成代理；调用时 LoadBalancer 从 Nacos（客户端有本地缓存，Nacos 通过 gRPC 推送变化）取出 stock-app 的实例列表，按轮询选一个，拼成 `http://127.0.0.1:8080/api/stocks` 发请求，再把 JSON 解码成 `ApiResponse<List<StockBrief>>`。没有可用实例时直接抛异常，不会发请求。
+
+**Q：两个服务共用一个库，Flyway 怎么分？**
+各用各的历史表、各管各的脚本，版本号互不影响。已经执行过的脚本不能改内容（Flyway 校验 checksum），所以没有改单体历史表里的记录，而是让单体忽略“已执行但本地找不到”的脚本，公告服务用幂等的建表语句从 V1 开始。新库上两个服务不管谁先启动都能建出完整的表。
+
+**Q：拆服务时 RocketMQ 消息会不会丢？**
+消费者组和 Topic 没变，消费进度存在 Broker 上（按消费者组记录）。单体停掉、公告服务启动后，用同一个消费者组从上次的位置继续消费。要避免的是两个服务同时用同一个消费者组订阅不同的东西，那样消息会被分到不该消费的一方。

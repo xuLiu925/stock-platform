@@ -1,9 +1,11 @@
 package com.example.stock.filing.service;
 
+import com.example.stock.common.ApiResponse;
 import com.example.stock.common.BizException;
 import com.example.stock.common.ErrorCode;
-import com.example.stock.config.StockProperties;
-import com.example.stock.datasource.UpstreamException;
+import com.example.stock.filing.config.FilingProperties;
+import com.example.stock.common.UpstreamException;
+import com.example.stock.filing.client.MarketClient;
 import com.example.stock.filing.client.SecCollectorClient;
 import com.example.stock.filing.client.SecDtos;
 import com.example.stock.filing.entity.SecFiling;
@@ -47,6 +49,7 @@ public class FilingSyncService {
     private static final String LOCK_KEY = "lock:filing-sync";
 
     private final SecCollectorClient client;
+    private final MarketClient marketClient;
     private final SecFilingMapper filingMapper;
     private final SecFilingContentMapper contentMapper;
     private final TransactionTemplate tx;
@@ -54,15 +57,16 @@ public class FilingSyncService {
     private final RedissonClient redisson;
     private final ObjectMapper objectMapper;
     private final ThreadPoolExecutor executor;
-    private final StockProperties props;
+    private final FilingProperties props;
     private final Clock clock;
 
-    public FilingSyncService(SecCollectorClient client, SecFilingMapper filingMapper,
+    public FilingSyncService(SecCollectorClient client, MarketClient marketClient, SecFilingMapper filingMapper,
                              SecFilingContentMapper contentMapper, TransactionTemplate tx,
                              RocketMQTemplate rocketMQTemplate, RedissonClient redisson, ObjectMapper objectMapper,
                              @org.springframework.beans.factory.annotation.Qualifier("filingSyncExecutor")
-                             ThreadPoolExecutor executor, StockProperties props, Clock clock) {
+                             ThreadPoolExecutor executor, FilingProperties props, Clock clock) {
         this.client = client;
+        this.marketClient = marketClient;
         this.filingMapper = filingMapper;
         this.contentMapper = contentMapper;
         this.tx = tx;
@@ -253,7 +257,7 @@ public class FilingSyncService {
     }
 
     private List<String> resolveSymbols(List<String> symbols) {
-        List<String> pool = props.pool().stream().map(StockProperties.PoolItem::symbol).toList();
+        List<String> pool = stockPool();
         if (symbols == null || symbols.isEmpty()) {
             return pool;
         }
@@ -264,6 +268,24 @@ public class FilingSyncService {
             }
         }
         return upper;
+    }
+
+    /**
+     * 股票池从行情服务查。行情服务不可用时同步直接失败（返回 503），不退回本地写死的列表：
+     * 同步是每天一次的批处理，失败了调度中心会报警、第二天自动重跑，而一份过期的股票池会悄悄漏抓或多抓。
+     */
+    private List<String> stockPool() {
+        ApiResponse<List<MarketClient.StockBrief>> resp;
+        try {
+            resp = marketClient.listActive();
+        } catch (RuntimeException e) {
+            log.warn("query stock pool from market service failed: {}", e.toString());
+            throw new BizException(ErrorCode.SERVICE_UNAVAILABLE, "行情服务不可用，查不到股票池: " + e.getClass().getSimpleName());
+        }
+        if (resp == null || resp.code() != 0 || resp.data() == null || resp.data().isEmpty()) {
+            throw new BizException(ErrorCode.SERVICE_UNAVAILABLE, "行情服务返回的股票池为空: " + (resp == null ? null : resp.message()));
+        }
+        return resp.data().stream().map(MarketClient.StockBrief::symbol).toList();
     }
 
     private LocalDate defaultSince() {

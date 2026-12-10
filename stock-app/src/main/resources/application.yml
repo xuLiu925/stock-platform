@@ -24,14 +24,6 @@ spring:
       # 超时设短：Redis 出问题时快速失败并降级到数据库，而不是让接口卡住（Lettuce 默认 60 秒）
       timeout: 500ms
       connect-timeout: 500ms
-  # Elasticsearch 在 R730，经 SSH 隧道 -L 23920 访问；应用用只能操作 sec_chunks* 的专用账号 stock_app，
-  # 密码放 application-local.yml（spring.elasticsearch.password）或环境变量 ES_APP_PASSWORD
-  elasticsearch:
-    uris: http://127.0.0.1:23920
-    username: stock_app
-    password: ${ES_APP_PASSWORD:}
-    connection-timeout: 2s
-    socket-timeout: 30s
   # Nacos 注册中心在 R730，经 SSH 隧道 -L 23848 -L 24848 访问（客户端用 23848 + 1000 连 gRPC，两个端口都要转发）。
   # 开启了鉴权：账号 nacos，密码放 application-local.yml（spring.cloud.nacos.password）或环境变量 NACOS_PASSWORD。
   # 没开隧道时可以用 NACOS_ENABLED=false 关掉注册，单体照常运行。
@@ -47,6 +39,9 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+    # V4、V5（公告表）随公告服务拆走了，脚本移到 filing-service，历史表里还留着这两条记录；
+    # 不忽略的话 Flyway 校验时会报 “applied migration not resolved locally” 而启动失败
+    ignore-migration-patterns: "*:missing"
   jackson:
     time-zone: UTC
 
@@ -101,32 +96,6 @@ stock:
       core-size: 4
       max-size: 4
       queue-capacity: 200
-  filing:
-    forms: [10-K, 10-Q, 8-K]
-    lookback-days: 365
-    read-timeout: 120s
-    chunk-size: 1200
-    chunk-overlap: 150
-    embed-batch-size: 16
-    index-alias: sec_chunks
-    index-version: 1
-    resend-after: 10m
-  # 模型跑在 R730 的 Ollama（纯 CPU），本地经 SSH 隧道 -L 23434:127.0.0.1:11434 访问
-  rag:
-    ollama-base-url: http://127.0.0.1:23434
-    embedding-model: stock-bge-m3
-    embedding-dims: 1024
-    chat-model: stock-qwen
-    query-embed-timeout: 15s
-    index-embed-timeout: 300s
-    chat-timeout: 300s
-    top-k: 5
-    candidates: 20
-    max-concurrent: 1
-    breaker-open: 30s
-    # 查询改写：大模型把问题改写成英文关键词再检索（CPU 上约 5 秒）；超时就用原问题
-    rewrite-enabled: true
-    rewrite-timeout: 30s
   # 股票池：故意包含 INTC、DIS、PFE 这类近年表现差的股票，避免只挑赢家造成幸存者偏差
   pool:
     - { symbol: AAPL,  name: "Apple Inc.",                    exchange: NASDAQ }

@@ -5,7 +5,7 @@ import co.elastic.clients.elasticsearch.core.ReindexResponse;
 import co.elastic.clients.elasticsearch.tasks.GetTasksResponse;
 import com.example.stock.common.BizException;
 import com.example.stock.common.ErrorCode;
-import com.example.stock.config.StockProperties;
+import com.example.stock.filing.config.FilingProperties;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -32,7 +32,7 @@ public class SecIndexManager {
     private final String alias;
     private final int defaultVersion;
 
-    public SecIndexManager(ElasticsearchClient es, StockProperties props) {
+    public SecIndexManager(ElasticsearchClient es, FilingProperties props) {
         this.es = es;
         this.alias = props.filing().indexAlias();
         this.defaultVersion = props.filing().indexVersion();

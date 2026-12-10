@@ -8,7 +8,7 @@ import com.example.stock.common.MarketClock;
 import com.example.stock.config.StockProperties;
 import com.example.stock.datasource.HistoryData;
 import com.example.stock.datasource.MarketDataSource;
-import com.example.stock.datasource.UpstreamException;
+import com.example.stock.common.UpstreamException;
 import com.example.stock.market.entity.CollectTaskLog;
 import com.example.stock.market.entity.Stock;
 import com.example.stock.market.mapper.CollectTaskLogMapper;

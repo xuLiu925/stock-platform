@@ -13,7 +13,7 @@
     <artifactId>stock-common</artifactId>
     <name>stock-common</name>
     <description>
-        各服务共用的代码：统一响应 ApiResponse、错误码和业务异常、全局异常处理、美东交易日时钟、价格计算。
+        各服务共用的代码：统一响应 ApiResponse、错误码和业务异常、上游调用异常、全局异常处理、美东交易日时钟、价格计算、XXL-JOB 执行器配置。
         普通 jar，不是可运行的服务；只放与业务无关、各服务都要的东西，避免变成什么都往里塞的“公共大包”。
     </description>
 
@@ -30,6 +30,12 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <!-- XXL-JOB 执行器配置（xxljob 包）：optional，用到定时任务的服务自己引入 -->
+        <dependency>
+            <groupId>com.xuxueli</groupId>
+            <artifactId>xxl-job-core</artifactId>
             <optional>true</optional>
         </dependency>
         <dependency>

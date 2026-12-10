@@ -1,6 +1,6 @@
 package com.example.stock.filing.rag;
 
-import com.example.stock.config.StockProperties;
+import com.example.stock.filing.config.FilingProperties;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.model.chat.request.ResponseFormat;
@@ -22,31 +22,31 @@ public class ModelConfig {
 
     /** 建索引用：一批 16 块，超时长 */
     @Bean
-    public OllamaEmbeddingModel indexEmbeddingModel(StockProperties props) {
-        StockProperties.Rag rag = props.rag();
+    public OllamaEmbeddingModel indexEmbeddingModel(FilingProperties props) {
+        FilingProperties.Rag rag = props.rag();
         return OllamaEmbeddingModel.builder().baseUrl(rag.ollamaBaseUrl()).modelName(rag.embeddingModel())
                 .timeout(rag.indexEmbedTimeout()).maxRetries(1).build();
     }
 
     /** 问答用：只有一句话，超时短，超时就降级为关键词检索；不重试 */
     @Bean
-    public OllamaEmbeddingModel queryEmbeddingModel(StockProperties props) {
-        StockProperties.Rag rag = props.rag();
+    public OllamaEmbeddingModel queryEmbeddingModel(FilingProperties props) {
+        FilingProperties.Rag rag = props.rag();
         return OllamaEmbeddingModel.builder().baseUrl(rag.ollamaBaseUrl()).modelName(rag.embeddingModel())
                 .timeout(rag.queryEmbedTimeout()).maxRetries(0).build();
     }
 
     /** think(false)：qwen3 默认先输出思考过程，CPU 上每个 token 都很贵，问答不需要 */
     @Bean
-    public ChatModel chatModel(StockProperties props) {
-        StockProperties.Rag rag = props.rag();
+    public ChatModel chatModel(FilingProperties props) {
+        FilingProperties.Rag rag = props.rag();
         return OllamaChatModel.builder().baseUrl(rag.ollamaBaseUrl()).modelName(rag.chatModel())
                 .timeout(rag.chatTimeout()).think(false).temperature(0.1).maxRetries(0).build();
     }
 
     @Bean
-    public StreamingChatModel streamingChatModel(StockProperties props) {
-        StockProperties.Rag rag = props.rag();
+    public StreamingChatModel streamingChatModel(FilingProperties props) {
+        FilingProperties.Rag rag = props.rag();
         return OllamaStreamingChatModel.builder().baseUrl(rag.ollamaBaseUrl()).modelName(rag.chatModel())
                 .timeout(rag.chatTimeout()).think(false).temperature(0.1).build();
     }
@@ -57,8 +57,8 @@ public class ModelConfig {
      * 开关 rag.rewrite-enabled 在 HybridRetriever 里判断。
      */
     @Bean
-    public QueryRewriter queryRewriter(StockProperties props) {
-        StockProperties.Rag rag = props.rag();
+    public QueryRewriter queryRewriter(FilingProperties props) {
+        FilingProperties.Rag rag = props.rag();
         ChatModel model = OllamaChatModel.builder().baseUrl(rag.ollamaBaseUrl()).modelName(rag.chatModel())
                 .timeout(rag.rewriteTimeout()).think(false).temperature(0.0)
                 .responseFormat(ResponseFormat.JSON).maxRetries(0).build();
@@ -68,7 +68,7 @@ public class ModelConfig {
     @Bean
     public EmbeddingService embeddingService(@Qualifier("indexEmbeddingModel") OllamaEmbeddingModel index,
                                              @Qualifier("queryEmbeddingModel") OllamaEmbeddingModel query,
-                                             StockProperties props) {
+                                             FilingProperties props) {
         return new EmbeddingService(index, query, props.rag());
     }
 }

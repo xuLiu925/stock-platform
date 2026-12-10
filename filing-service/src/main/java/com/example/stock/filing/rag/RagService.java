@@ -2,7 +2,7 @@ package com.example.stock.filing.rag;
 
 import com.example.stock.common.BizException;
 import com.example.stock.common.ErrorCode;
-import com.example.stock.config.StockProperties;
+import com.example.stock.filing.config.FilingProperties;
 import com.example.stock.filing.search.SearchFilter;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.data.message.SystemMessage;
@@ -51,7 +51,7 @@ public class RagService {
     private final Semaphore permits;
 
     public RagService(HybridRetriever retriever, ChatModel chatModel, StreamingChatModel streamingChatModel,
-                      StockProperties props) {
+                      FilingProperties props) {
         this.retriever = retriever;
         this.chatModel = chatModel;
         this.streamingChatModel = streamingChatModel;

@@ -1,4 +1,4 @@
-package com.example.stock.job;
+package com.example.stock.common.xxljob;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 

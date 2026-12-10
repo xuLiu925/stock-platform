@@ -42,9 +42,9 @@
    ```
 2. **本地开 SSH 隧道**（保持窗口开着）：
    ```powershell
-   ssh -N -L 23306:127.0.0.1:23306 -L 23800:127.0.0.1:23800 -L 26379:127.0.0.1:26379 -L 28080:127.0.0.1:28080 -L 23876:127.0.0.1:23876 -L 23911:127.0.0.1:23911 -L 23909:127.0.0.1:23909 -L 23881:127.0.0.1:23881 -L 23920:127.0.0.1:23920 -L 23561:127.0.0.1:23561 -L 23434:127.0.0.1:11434 -L 23848:127.0.0.1:23848 -L 24848:127.0.0.1:24848 -L 23849:127.0.0.1:23849 -R 127.0.0.1:29999:127.0.0.1:9999 <user>@<r730>
+   ssh -N -L 23306:127.0.0.1:23306 -L 23800:127.0.0.1:23800 -L 26379:127.0.0.1:26379 -L 28080:127.0.0.1:28080 -L 23876:127.0.0.1:23876 -L 23911:127.0.0.1:23911 -L 23909:127.0.0.1:23909 -L 23881:127.0.0.1:23881 -L 23920:127.0.0.1:23920 -L 23561:127.0.0.1:23561 -L 23434:127.0.0.1:11434 -L 23848:127.0.0.1:23848 -L 24848:127.0.0.1:24848 -L 23849:127.0.0.1:23849 -R 127.0.0.1:29999:127.0.0.1:9999 -R 127.0.0.1:29998:127.0.0.1:9998 <user>@<r730>
    ```
-   `-R` 让服务器上的调度中心能回调本地的 XXL-JOB 执行器。管理界面：XXL-JOB <http://127.0.0.1:28080>，RocketMQ 控制台 <http://127.0.0.1:23881>（账号 admin，密码是 `.env` 的 `ROCKETMQ_DASHBOARD_PASSWORD`），Kibana <http://127.0.0.1:23561>（账号 elastic，密码是 `.env` 的 `ELASTIC_PASSWORD`），Nacos 控制台 <http://127.0.0.1:23849>（账号 nacos，第一次打开时设置密码）。
+   `-R` 让服务器上的调度中心能回调本地的 XXL-JOB 执行器（29999 → stock-app 的 9999，29998 → filing-service 的 9998）。管理界面：XXL-JOB <http://127.0.0.1:28080>，RocketMQ 控制台 <http://127.0.0.1:23881>（账号 admin，密码是 `.env` 的 `ROCKETMQ_DASHBOARD_PASSWORD`），Kibana <http://127.0.0.1:23561>（账号 elastic，密码是 `.env` 的 `ELASTIC_PASSWORD`），Nacos 控制台 <http://127.0.0.1:23849>（账号 nacos，第一次打开时设置密码）。
 3. **本地配置密钥**：把 `stock-app/application-local.example.yml` 复制成 `application-local.yml`，填入 `.env` 里的 `MYSQL_PASSWORD`、`REDIS_PASSWORD`、`XXL_JOB_ACCESS_TOKEN`、`ES_APP_PASSWORD` 和 Nacos 管理员密码（该文件不进 Git）。抓 SEC 公告需要在 `.env` 里设置 `SEC_USER_AGENT`（名字和联系邮箱，SEC 的要求）。
    首次部署 XXL-JOB 时在服务器上执行 `bash scripts/xxl-job/init_db.sh` 建库；首次部署 RocketMQ 后执行 `bash scripts/rocketmq/create_topics.sh` 建 Topic（Broker 关闭了自动创建）。
 4. **构建并启动应用**：第 5 阶段起是 Maven 多模块（根目录 `pom.xml` 管理版本，`stock-common` 是公共代码），先在根目录安装一次，再在 `stock-app/` 启动（IDEA 里打开根目录的 `pom.xml`，运行配置的工作目录仍是 `stock-app/`）：
@@ -55,9 +55,15 @@
    cd stock-app; mvn spring-boot:run
    ```
    没开隧道或不想注册到 Nacos 时，设环境变量 `NACOS_ENABLED=false`。
+   公告服务单独启动（端口 8082，本地密钥同样放 `filing-service/application-local.yml`，格式同上）：
+   ```powershell
+   cd filing-service; mvn spring-boot:run
+   ```
    Flyway 自动建表，启动时把 `application.yml` 中的股票池写入 `stock` 表。
 
 ## 接口
+
+行情、自选股、回测、采集在单体 `stock-app`（8080）；公告搜索和问答在 `filing-service`（8082）。加网关之前分别访问两个端口。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
@@ -75,7 +81,7 @@
 | GET | `/api/backtests?limit=20`（请求头 `X-User-Id`） | 我最近的回测任务 |
 | GET | `/api/backtests/strategies` | 可用策略和默认参数 |
 
-| GET | `/api/filings?symbol=&form=&status=&page=1&size=20` | 公告列表（MySQL） |
+| GET | `/api/filings?symbol=&form=&status=&page=1&size=20` | 公告列表（MySQL）；以下 `/api/filings/**` 都在 filing-service（8082） |
 | GET | `/api/filings/search?q=share repurchase&symbol=AAPL&form=&from=&to=&size=10&cursor=` | 关键词搜索，带高亮；下一页把返回的 `nextCursor` 传回来（search_after） |
 | POST | `/api/filings/ask` | 带出处的问答，body：`{"question":"...","symbol":"AAPL","form":"10-K","from":"2026-01-01","to":null}`，只有 question 必填 |
 | POST | `/api/filings/ask/stream` | 同上，SSE 流式：`sources` → `token`（多次）→ `done` 或 `error` |
@@ -316,6 +322,7 @@ filingSyncJob / POST /api/filings/sync
 - Maven 多模块：根目录父工程统一版本，公共代码抽到 `stock-common`。导入 Spring Cloud Alibaba BOM 会把 `rocketmq-client` 从 5.3.2 降到 5.3.1、换掉 fastjson 和 guava 的版本，已在父工程里钉回（`mvn dependency:list` 对比，改造前后只差 stock-common 一项）。
 - R730 上部署 Nacos 3.0.3（单机、内置存储、开启鉴权），端口 23848 / 24848 / 23849，只绑 127.0.0.1。
 - `stock-app` 接入 Nacos 注册（`NACOS_ENABLED=false` 可关闭）。
+- 拆出第一个服务 **filing-service**（8082）：公告同步、ES、RAG 整体搬走。股票池改为用 OpenFeign 经 Nacos 调行情服务查询；配置只留公告用得到的部分；Flyway 用独立历史表；XXL-JOB 用独立执行器（9998，反向隧道 29998）。拆分后 RAG 检索评测和拆分前完全一致（Hit@5 100%，MRR@5 0.92）。
 
 ## 目录
 
@@ -324,24 +331,28 @@ pom.xml                   父工程：模块列表，统一管理 Spring Boot / 
 docker-compose.yml        MySQL + Redis + XXL-JOB 调度中心 + RocketMQ + ES + Kibana + Nacos + 采集服务（部署在 R730）
 rocketmq-conf/            Broker 配置
 collector-py/             Python 采集服务（FastAPI + yfinance + AKShare；sec.py 抓 SEC 公告）
-stock-common/             公共代码（统一响应、错误码、全局异常处理、美东交易日时钟、价格计算），各服务共用
-stock-app/                Spring Boot 应用（第 5 阶段逐步拆成多个服务）
+stock-common/             公共代码（统一响应、错误码、全局异常处理、美东交易日时钟、价格计算、XXL-JOB 执行器配置），各服务共用
+stock-app/                Spring Boot 单体：行情、排行、自选股、回测、采集（第 5 阶段逐步拆成多个服务）
   datasource/             MarketDataSource 接口、HTTP 实现、主备切换、限流
   collect/                采集调度、写库、分布式锁
   market/                 实体、Mapper、查询服务和接口
   cache/                  Redis 键、缓存工具（互斥重建、空值）、降级开关
   rank/                   涨跌 / 成交量排行
   watchlist/              自选股
-  job/                    XXL-JOB 执行器和任务
+  job/                    XXL-JOB 任务（执行器配置在 stock-common）
   backtest/engine/        回测引擎（纯计算，不依赖 Spring）：K 线、防未来数据的价格序列、指标、组合合并
   backtest/strategy/      策略（双均线、布林带、买入持有、故障演练用策略）和注册表
   backtest/service/       提交（事务消息）、本地事务和回查、消费、死信、执行和生产者预热
-  filing/client/          采集服务的 SEC 接口
+  resources/db/migration  Flyway 建表脚本
+filing-service/           公告服务（8082）：SEC 公告同步、ES 索引、搜索和 RAG 问答；股票池通过 Feign 向行情服务查询
+  filing/client/          采集服务的 SEC 接口；MarketClient（Feign 调行情服务查股票池）
+  filing/config/          公告服务自己的配置（FilingProperties）、线程池、Redisson
+  filing/job/             XXL-JOB 公告同步任务（执行器 filing-service）
+  resources/db/migration  公告表（独立的 Flyway 历史表 flyway_schema_history_filing）
   filing/service/         公告同步、切块、索引消费（暂停开关）、死信
   filing/search/          ES 索引管理（别名、重建）、关键词搜索
   filing/rag/             向量化（熔断）、混合检索（RRF）、问答、引用校验
   resources/es/           索引 mapping（v1、v2）
-  resources/db/migration  Flyway 建表脚本
 scripts/deploy_r730.sh    同步到 R730（不覆盖 .env 和数据目录）
 scripts/xxl-job/          XXL-JOB 建库脚本（官方 3.5.0 表结构 + 本项目的执行器和任务）
 scripts/rocketmq/         创建 Topic（回测、公告索引，以及可读的死信 Topic）

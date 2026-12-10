@@ -6,7 +6,7 @@ import com.example.stock.common.ApiResponse;
 import com.example.stock.common.BizException;
 import com.example.stock.common.ErrorCode;
 import com.example.stock.common.PageResult;
-import com.example.stock.config.StockProperties;
+import com.example.stock.filing.config.FilingProperties;
 import com.example.stock.filing.entity.SecFiling;
 import com.example.stock.filing.mapper.SecFilingMapper;
 import com.example.stock.filing.rag.EmbeddingService;
@@ -57,7 +57,7 @@ public class FilingController {
     private final RagService ragService;
     private final FilingSyncService syncService;
     private final SecIndexManager indexManager;
-    private final StockProperties props;
+    private final FilingProperties props;
     private final IndexerGate indexerGate;
     private final EmbeddingService embedding;
 

@@ -4,7 +4,7 @@ import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch.core.BulkRequest;
 import co.elastic.clients.elasticsearch.core.BulkResponse;
 import co.elastic.clients.elasticsearch.core.bulk.BulkResponseItem;
-import com.example.stock.config.StockProperties;
+import com.example.stock.filing.config.FilingProperties;
 import com.example.stock.filing.client.SecDtos;
 import com.example.stock.filing.entity.SecFiling;
 import com.example.stock.filing.entity.SecFilingContent;
@@ -45,7 +45,7 @@ public class FilingIndexer {
 
     public FilingIndexer(SecFilingMapper filingMapper, SecFilingContentMapper contentMapper, EmbeddingService embedding,
                          ElasticsearchClient es, SecIndexManager indexManager, ObjectMapper objectMapper, Clock clock,
-                         StockProperties props) {
+                         FilingProperties props) {
         this.filingMapper = filingMapper;
         this.contentMapper = contentMapper;
         this.embedding = embedding;

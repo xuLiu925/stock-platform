@@ -1,5 +1,6 @@
 package com.example.stock.datasource;
 
+import com.example.stock.common.UpstreamException;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;

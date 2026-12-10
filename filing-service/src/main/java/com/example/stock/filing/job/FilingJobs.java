@@ -1,4 +1,4 @@
-package com.example.stock.job;
+package com.example.stock.filing.job;
 
 import com.example.stock.common.BizException;
 import com.example.stock.filing.service.FilingSyncService;

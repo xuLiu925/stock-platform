@@ -1,5 +1,6 @@
 package com.example.stock.datasource;
 
+import com.example.stock.common.UpstreamException;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;

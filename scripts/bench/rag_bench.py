@@ -6,6 +6,7 @@
 问答是串行执行的：服务端限制同一时间只处理一个问题（Ollama 在 CPU 上推理）。
 """
 import argparse
+import os
 import json
 import statistics
 import threading
@@ -14,7 +15,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-BASE = "http://127.0.0.1:8080/api/filings"
+# 公告接口在公告服务 filing-service（8082）；加了网关后可以设 FILING_BASE 走网关
+BASE = os.environ.get("FILING_BASE", "http://127.0.0.1:8082/api/filings")
 
 SEARCH_QUERIES = ["share repurchase", "supply chain risk", "artificial intelligence", "revenue growth",
                   "cybersecurity incident", "foreign exchange", "data center", "dividend",
