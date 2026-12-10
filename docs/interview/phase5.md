@@ -346,3 +346,43 @@ stock-app 的 V3~V5 随服务拆走了，历史表里还有记录。我当时配
 
 **Q：`docker stop` 时 Spring Boot 做了什么？**
 Docker 先发 SIGTERM，默认等 10 秒再 SIGKILL。Spring Boot（3.4 起默认优雅停机）收到后：Web 服务器停止接收新请求，等进行中的请求处理完；Spring 容器关闭时 Nacos 客户端注销实例，MQ 消费者停止拉取。所以入口必须是 `exec java`（Dockerfile 里用了 `exec`），让 Java 成为 1 号进程直接收到信号；如果被 `sh` 包着而没有 `exec`，信号到不了 Java，10 秒后被强杀，就会出现前面本地重启时“十几秒 500”的问题。
+
+## 14. 链路追踪
+
+**做了什么**：Micrometer Tracing（Brave 实现）+ Zipkin。每个服务引入 `micrometer-tracing-bridge-brave` 和 `zipkin-reporter-brave`，采样率 1.0，异步批量上报到 R730 上的 Zipkin（127.0.0.1:23941，内存存储）。HTTP 服务端、Feign、RestClient、网关、Kafka 是 Spring 现成的观测，打开即可；下面三处会断链，要自己补。
+
+| 断链的地方 | 原因 | 做法 |
+|---|---|---|
+| RocketMQ | rocketmq-spring 没接入 Micrometer | 客户端的 `SendMessageHook` / `ConsumeMessageHook`：发送前开 PRODUCER span、把 `traceparent` 写进消息用户属性；消费前取出来开 CONSUMER span 并放到当前线程。用 BeanPostProcessor 注册到 RocketMQTemplate 和每个监听容器上，业务代码不改 |
+| 线程池 | 追踪上下文在 ThreadLocal 里，换线程就丢 | 继承 ThreadPoolExecutor 覆盖 `execute`：提交时用 context-propagation 拍快照，执行前恢复、执行后清理 |
+| XXL-JOB | 调度经执行器自己的 Netty 端口进来，没有观测 | 任务方法外面包一层 `Observation`，一次调度一条链路 |
+
+实测（容器部署，经 Nginx 提交回测，3 只股票）：一条链路 13 个 span，网关 → 回测服务 → Feign 查股票 → 发 RocketMQ → 消费者 → 线程池里 3 个并行的 Feign → 行情服务。
+
+**踩的坑**：
+1. 线程池包装了还是断：回测消费者里的 3 个 Feign 调用各自成了孤立链路。原因是 context-propagation 默认只认识 Observation（HTTP、Feign 打开的都是 Observation），而 RocketMQ 消费钩子里是直接 `Tracer.withSpan` 打开的 span，快照不带它。注册 Micrometer Tracing 自带的 `ObservationAwareSpanThreadLocalAccessor` 后解决（Spring Boot 3.5 不会自动注册）。
+2. 注册这个访问器的 Bean 一开始用了 `@ConditionalOnBean(Tracer.class)`：普通配置类先于自动配置处理，那时 Tracer 还没注册，条件永远不成立。改成 `ObjectProvider` 在所有单例创建后再取。
+3. 用 `RestClient.builder()` 静态方法创建的客户端没有观测，调用 Python 采集服务在链路里看不到；改用 Spring Boot 注入的 `RestClient.Builder`。
+4. 噪音：健康检查每 15 秒一次，网关的 Spring Security 观测还会给每个健康检查生成 4 个 span 的孤立链路；模拟行情每秒约 14 条 tick，一分钟 841 条链路，几个小时就会把内存存储（30 万个 span）挤满。用 `ObservationPredicate` 过滤掉 `/actuator`、`@Scheduled` 和 `price-ticks` 的收发，网关关掉 Spring Security 的观测。
+
+**Q：traceId 是怎么在服务之间传的？**
+HTTP 调用时客户端把 W3C 标准的 `traceparent` 头（版本-traceId-父 spanId-采样标志）加到请求上，服务端取出来，以它为父开自己的 span。消息队列同理，放在消息头 / 用户属性里。进程内靠 ThreadLocal（WebFlux 里靠 Reactor Context，`spring.reactor.context-propagation: auto` 在切换线程时恢复到 ThreadLocal）。
+
+**Q：span 的 kind 有什么用？**
+CLIENT / SERVER 成对出现在一次远程调用的两端，PRODUCER / CONSUMER 成对出现在消息的两端。Zipkin 靠它画服务依赖图、算网络耗时（CLIENT 的耗时减去 SERVER 的耗时 ≈ 网络和排队）。消息的 CONSUMER 可以在 PRODUCER 结束很久以后才开始，所以不用 CLIENT / SERVER。
+
+**Q：线程池传递上下文，为什么执行后一定要清理？**
+线程池的线程会复用。不清理的话，下一个没有上下文的任务会带着上一个任务的 traceId，日志和链路都会串。快照的 `wrap` 用 try-with-resources 恢复和清理。
+另外 InheritableThreadLocal 不能解决线程池的问题：它只在创建线程时复制一次，线程复用后拿到的是最早那个任务的值。阿里的 TransmittableThreadLocal 是同一个思路（提交时捕获、执行时回放）。
+
+**Q：采样率怎么定？100% 会怎样？**
+上报是异步批量的，主要成本是存储和上报流量。生产环境一般按 1%~10% 头部采样（入口决定，下游跟随 `traceparent` 里的采样标志，保证一条链路要么全记、要么全不记）。头部采样的缺点是出错的请求不一定被采到；要“错误和慢请求全量、其余抽样”需要尾部采样，在 OpenTelemetry Collector 里等整条链路到齐再决定，Zipkin / Brave 做不到。
+
+**Q：Zipkin 挂了会影响业务吗？**
+不会。span 先放内存队列，后台线程批量发送，发送失败丢弃并记录日志，队列满了也是丢 span，不阻塞业务线程。代价是这段时间的链路丢了。
+
+**Q：链路追踪和日志、指标是什么关系？**
+指标告诉你“有问题”（P99 变高、错误率上升），链路告诉你“慢在哪一段、哪个服务”，日志告诉你“具体发生了什么”。三者靠 traceId 串起来：日志格式里带 traceId，从 Zipkin 找到慢链路后按 traceId 去各服务日志里搜。
+
+**Q：为什么用 Zipkin 不用 SkyWalking？**
+SkyWalking 是 Java Agent 字节码增强，不用改代码，自带存储、告警和拓扑，国内用得多；Micrometer Tracing 是 Spring Boot 3 官方的方案（Sleuth 的继任者），和 Spring 的观测体系（指标、链路共用一套 Observation）集成好，可以换成 OpenTelemetry 导出到任何后端。这个项目要讲清楚“链路是怎么传的、哪里会断”，手动补 RocketMQ 和线程池正好能说明原理；用 Agent 的话这些都被自动增强了。

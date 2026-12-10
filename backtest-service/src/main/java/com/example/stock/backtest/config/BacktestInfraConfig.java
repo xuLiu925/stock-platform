@@ -7,6 +7,7 @@ import org.springframework.context.annotation.Configuration;
 import java.time.Clock;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
+import com.example.stock.common.tracing.ContextPropagatingThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -26,7 +27,8 @@ public class BacktestInfraConfig {
     public ThreadPoolExecutor backtestExecutor(BacktestProperties props) {
         BacktestProperties.Executor cfg = props.backtest().executor();
         AtomicInteger seq = new AtomicInteger(1);
-        return new ThreadPoolExecutor(cfg.coreSize(), cfg.maxSize(), 60, TimeUnit.SECONDS,
+        // 带上提交线程的追踪上下文（见 ContextPropagatingThreadPoolExecutor）
+        return new ContextPropagatingThreadPoolExecutor(cfg.coreSize(), cfg.maxSize(), 60, TimeUnit.SECONDS,
                 new ArrayBlockingQueue<>(cfg.queueCapacity()), r -> {
             Thread t = new Thread(r, "backtest-" + seq.getAndIncrement());
             t.setUncaughtExceptionHandler((th, ex) -> log.error("uncaught in {}", th.getName(), ex));

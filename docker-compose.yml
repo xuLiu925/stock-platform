@@ -338,3 +338,22 @@ services:
       interval: 10s
       timeout: 3s
       retries: 30
+
+  # 第 5 阶段：链路追踪。各服务经 Micrometer Tracing（Brave）把 span 上报到这里，浏览器打开控制台查看调用链。
+  # 内存存储：最多保留 MEM_MAX_SPANS 个 span，重启就清空（学习项目够用；生产用 ES / Cassandra 存储并配采样率）。
+  zipkin:
+    image: openzipkin/zipkin:3.6.1
+    restart: unless-stopped
+    environment:
+      STORAGE_TYPE: mem
+      MEM_MAX_SPANS: 300000
+      JAVA_OPTS: -Xms256m -Xmx512m -XX:+ExitOnOutOfMemoryError
+      TZ: UTC
+    mem_limit: 768m
+    ports:
+      - "127.0.0.1:23941:9411"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9411/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 10

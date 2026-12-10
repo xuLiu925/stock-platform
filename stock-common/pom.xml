@@ -38,6 +38,24 @@
             <artifactId>xxl-job-core</artifactId>
             <optional>true</optional>
         </dependency>
+        <!--
+            链路追踪（tracing 包）：线程池传递上下文要用 context-propagation（很小，直接引入）；
+            Micrometer Tracing API 和 RocketMQ 是 optional，服务自己引入了，对应的配置才生效
+        -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>context-propagation</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-tracing</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.rocketmq</groupId>
+            <artifactId>rocketmq-spring-boot-starter</artifactId>
+            <optional>true</optional>
+        </dependency>
         <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>

@@ -65,6 +65,10 @@ spring:
       enable-auto-commit: false
     listener:
       ack-mode: batch
+      # 消费时从消息头里取出 traceparent，接上生产者的链路（Spring Kafka 自带，打开即可）
+      observation-enabled: true
+    template:
+      observation-enabled: true
 
 mybatis-plus:
   configuration:
@@ -88,3 +92,15 @@ stock:
 logging:
   level:
     com.example.stock: info
+
+# 链路追踪：采样率 1.0 = 每个请求都记录（学习项目，流量很小）；生产环境一般 0.01 ~ 0.1，
+# 再对错误和慢请求全量记录（需要尾部采样，Zipkin / Brave 做不到，要 OpenTelemetry Collector）。
+# 日志格式里自动带 [服务名,traceId,spanId]，按 traceId 能在各服务日志里搜到同一个请求
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+  zipkin:
+    tracing:
+      # R730 上的 Zipkin（127.0.0.1:23941），开发电脑经隧道 -L 23941 访问；上报是异步批量的，Zipkin 挂了不影响业务
+      endpoint: http://127.0.0.1:23941/api/v2/spans

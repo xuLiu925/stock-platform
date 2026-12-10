@@ -11,13 +11,15 @@ import org.springframework.web.client.RestClient;
 public class DataSourceConfig {
 
     @Bean
-    public MarketDataSource marketDataSource(CollectProperties props) {
+    public MarketDataSource marketDataSource(CollectProperties props, RestClient.Builder builder) {
         CollectProperties.Collector cfg = props.collector();
 
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(cfg.connectTimeout());
         factory.setReadTimeout(cfg.readTimeout());
-        RestClient client = RestClient.builder().baseUrl(cfg.baseUrl()).requestFactory(factory).build();
+        // 用 Spring Boot 注入的 Builder 而不是 RestClient.builder()：前者带着观测配置，调用 Python 采集服务会生成客户端 span
+        // 并带上 traceparent 头（静态方法创建的 RestClient 不会，链路在这里看不到上游耗时）
+        RestClient client = builder.baseUrl(cfg.baseUrl()).requestFactory(factory).build();
 
         // 两个数据源共用一个限流器：它们都经过同一个采集服务
         RateLimiter limiter = new RateLimiter(cfg.minInterval());

@@ -12,6 +12,7 @@ import org.springframework.util.StringUtils;
 import java.time.Clock;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
+import com.example.stock.common.tracing.ContextPropagatingThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -29,7 +30,8 @@ public class FilingInfraConfig {
     @Bean(destroyMethod = "shutdown")
     public ThreadPoolExecutor filingSyncExecutor() {
         AtomicInteger seq = new AtomicInteger(1);
-        return new ThreadPoolExecutor(1, 1, 60, TimeUnit.SECONDS, new ArrayBlockingQueue<>(1), r -> {
+        // 带上提交线程的追踪上下文（见 ContextPropagatingThreadPoolExecutor）
+        return new ContextPropagatingThreadPoolExecutor(1, 1, 60, TimeUnit.SECONDS, new ArrayBlockingQueue<>(1), r -> {
             Thread t = new Thread(r, "filing-sync-" + seq.getAndIncrement());
             t.setUncaughtExceptionHandler((th, ex) -> log.error("uncaught in {}", th.getName(), ex));
             return t;

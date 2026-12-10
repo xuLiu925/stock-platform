@@ -2,6 +2,8 @@ package com.example.stock.collect.job;
 
 import com.example.stock.collect.CollectService;
 import com.example.stock.common.BizException;
+import com.example.stock.common.tracing.JobObservations;
+import io.micrometer.observation.ObservationRegistry;
 import com.example.stock.collect.entity.CollectTaskLog;
 import com.xxl.job.core.context.XxlJobHelper;
 import com.xxl.job.core.handler.annotation.XxlJob;
@@ -24,16 +26,21 @@ import java.util.concurrent.ExecutionException;
 public class CollectJobs {
 
     private final CollectService collectService;
+    private final ObservationRegistry observations;
 
     /** 每日增量（调度中心：美东周一到周五 22:30） */
     @XxlJob("dailyCollectJob")
     public void daily() {
-        run(collectService::submitDaily);
+        JobObservations.observe(observations, "dailyCollectJob", () -> run(collectService::submitDaily));
     }
 
     /** 历史回补（手动触发），任务参数是起始日期，如 2015-01-01；为空则用默认起点 */
     @XxlJob("backfillJob")
     public void backfill() {
+        JobObservations.observe(observations, "backfillJob", this::doBackfill);
+    }
+
+    private void doBackfill() {
         String param = XxlJobHelper.getJobParam();
         LocalDate start;
         try {

@@ -18,12 +18,13 @@ public class SecCollectorClient {
 
     private final RestClient client;
 
-    public SecCollectorClient(FilingProperties props) {
+    public SecCollectorClient(FilingProperties props, RestClient.Builder builder) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(props.collector().connectTimeout());
         // 10-K 正文几 MB，下载加解析可能要十几秒
         factory.setReadTimeout(props.filing().readTimeout());
-        this.client = RestClient.builder().baseUrl(props.collector().baseUrl()).requestFactory(factory).build();
+        // Spring Boot 注入的 Builder 带观测配置，调用 SEC 采集接口会出现在链路里
+        this.client = builder.baseUrl(props.collector().baseUrl()).requestFactory(factory).build();
     }
 
     public SecDtos.FilingList listFilings(String symbol, LocalDate since, List<String> forms) {

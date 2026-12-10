@@ -7,6 +7,10 @@ server:
 # 统一入口（原来单体的 8080 让给网关，单体 stock-app 改到 8081）。
 # JWT 密钥放 gateway/application-local.yml（gateway.auth.jwt-secret，不进 Git）或环境变量 GATEWAY_JWT_SECRET
 spring:
+  # WebFlux 里一个请求会在多个线程间切换，追踪上下文放在 Reactor Context 里；
+  # auto：每次切换线程时自动把它恢复到 ThreadLocal，日志里的 traceId、Tracer.currentSpan() 才能取到
+  reactor:
+    context-propagation: auto
   application:
     name: gateway
   config:
@@ -91,3 +95,20 @@ gateway:
 logging:
   level:
     com.example.stock: info
+
+# 链路追踪：采样率 1.0 = 每个请求都记录（学习项目，流量很小）；生产环境一般 0.01 ~ 0.1，
+# 再对错误和慢请求全量记录（需要尾部采样，Zipkin / Brave 做不到，要 OpenTelemetry Collector）。
+# 日志格式里自动带 [服务名,traceId,spanId]，按 traceId 能在各服务日志里搜到同一个请求
+management:
+  # Spring Security 的观测（过滤器链、鉴权）每个请求多出 4 个 span，健康检查也会生成只有这几个 span 的孤立链路；
+  # 鉴权耗时很短，看网关的 SERVER span 就够了，关掉
+  observations:
+    enable:
+      spring.security: false
+  tracing:
+    sampling:
+      probability: 1.0
+  zipkin:
+    tracing:
+      # R730 上的 Zipkin（127.0.0.1:23941），开发电脑经隧道 -L 23941 访问；上报是异步批量的，Zipkin 挂了不影响业务
+      endpoint: http://127.0.0.1:23941/api/v2/spans

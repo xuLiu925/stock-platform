@@ -1,6 +1,8 @@
 package com.example.stock.filing.job;
 
 import com.example.stock.common.BizException;
+import com.example.stock.common.tracing.JobObservations;
+import io.micrometer.observation.ObservationRegistry;
 import com.example.stock.filing.service.FilingSyncService;
 import com.xxl.job.core.context.XxlJobHelper;
 import com.xxl.job.core.handler.annotation.XxlJob;
@@ -17,6 +19,7 @@ import java.time.LocalDate;
 public class FilingJobs {
 
     private final FilingSyncService syncService;
+    private final ObservationRegistry observations;
 
     /**
      * 公告同步（调度中心：美东每天 23:00）：抓新公告，再补发卡在 FETCHED 的索引消息。
@@ -24,6 +27,10 @@ public class FilingJobs {
      */
     @XxlJob("filingSyncJob")
     public void sync() {
+        JobObservations.observe(observations, "filingSyncJob", this::doSync);
+    }
+
+    private void doSync() {
         String param = XxlJobHelper.getJobParam();
         LocalDate since;
         try {

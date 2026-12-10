@@ -64,6 +64,15 @@
             <groupId>org.apache.rocketmq</groupId>
             <artifactId>rocketmq-spring-boot-starter</artifactId>
         </dependency>
+        <!-- 链路追踪：Micrometer Tracing（Brave 实现）+ 上报到 Zipkin -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-tracing-bridge-brave</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.zipkin.reporter2</groupId>
+            <artifactId>zipkin-reporter-brave</artifactId>
+        </dependency>
         <!-- 健康检查 /actuator/health（容器 healthcheck、部署脚本用）；默认只暴露 health -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
