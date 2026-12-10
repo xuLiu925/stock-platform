@@ -365,6 +365,7 @@ filingSyncJob / POST /api/filings/sync
 - **Sentinel**：网关限流规则放 Nacos（`gateway-flow-rules`），改了实时生效：行情 300 QPS、公告搜索 150 QPS、问答每个 IP 每分钟 3 次，超限返回 429 JSON。实测把行情改成 5 QPS，40 个并发请求 5 个成功、35 个 429，改回 300 后 40 个全成功。回测服务调行情服务加熔断（资源 `market-series`，慢调用比例和异常比例两条规则，规则也在 Nacos），熔断打开后不再调用、按“可重试”处理，404 不计入熔断。
 - **Docker / CI**：一个通用的多阶段 `Dockerfile`（`--build-arg MODULE=`，BuildKit 缓存 Maven 仓库，Spring Boot 分层 jar，非 root 运行）；`deploy/docker-compose.apps.yml` 在 R730 上跑六个服务（host 网络，因为 Broker 宣告地址是 127.0.0.1；Nacos 命名空间 `r730` 和本地开发的实例隔开）。R730 上已用容器运行（2026-12-10）：两个网关、五个服务、Nginx 共 8 个容器，开发电脑经隧道打开 <http://localhost:23088>。GitHub Actions：`mvn verify` 跑全部 69 个单元测试，然后逐个模块构建镜像（不推送）。不做自动部署：服务器没有公网 IP，由开发电脑执行 `scripts/deploy_apps.sh --up`。
 - **链路追踪**：Micrometer Tracing（Brave）+ Zipkin 3.6.1（R730，127.0.0.1:23941，内存存储），开发电脑经隧道打开 <http://localhost:23941>。HTTP、Feign、网关、Kafka 用 Spring 自带的观测；自己补了三处会断链的地方：RocketMQ（客户端的发送 / 消费钩子，把 W3C `traceparent` 放进消息属性）、线程池（提交任务时用 context-propagation 带上当前 span）、XXL-JOB 任务（包一层 Observation 作为根 span）。健康检查、`@Scheduled`、每秒十几条的行情 tick 不记录。日志里带 `[服务名,traceId-spanId]`，按 traceId 能在各服务日志里搜到同一个请求。
+- **Nacos 配置中心**：每个服务导入 `stock-common.yaml`（共用：日志级别）和 `<服务名>.yaml`（运行时参数），`optional:` 导入，Nacos 不可用时用 `application.yml` 的默认值启动。命名空间按环境隔离（本地 public，R730 容器 r730）。放进去的只有运行时能改的参数：回测每次最多几只股票和故障演练开关、问答检索的 top-k / 候选数 / 是否改写、提醒上限和模拟行情的波动率；线程池、地址、超时这些启动时就用掉的不放，密钥也不放（配置中心是明文）。配置文件在 `scripts/nacos/config/`，用 `python scripts/nacos/publish_config.py` 发布（两个命名空间都发）。运行时参数用 `stock-common` 里的 `RefreshableProperties`：收到变化后绑定出一个新的 record，校验通过才整体替换，不通过保留旧值。
 - **Kafka 价格提醒**（alert-service，8085）：R730 上加 Kafka 3.9.1（KRaft 单节点，127.0.0.1:23092）。模拟行情（围绕最近交易日收盘价、均值回归的随机游走，每秒每只股票一跳）→ `price-ticks`（3 分区，Key 为股票代码）→ 消费组 `alert-evaluator` 判断提醒 → `alert-notifications`（Key 为用户 ID）→ 消费组 `alert-notifier` 写通知表（按 `alert_id` 唯一键去重）。触发时先发通知再改状态，最坏重复通知、不会漏。消费失败重试 3 次后转到 `<topic>.DLT`。
 
 实测（2026-12-10，本地电脑跑七个服务，中间件在 R730，经 SSH 隧道）：
@@ -372,6 +373,8 @@ filingSyncJob / POST /api/filings/sync
 - 容器部署后经 Nginx 全流程：回测（3 只股票、2018 年至今、布林带）526 ms 完成，价格提醒触发并写入通知，公告搜索 10 ms。
 - 故障演练（网关宕机）：在 R730 上以约每秒 20 个请求访问 Nginx，3 秒后 `docker stop` 掉一个网关（优雅停机用了 2.5 秒）：300 个请求全部 200，Nginx 日志里 53 次连接失败都换到另一个网关重试成功。
 - 链路追踪（2026-12-10，容器部署，经 Nginx）：提交一次回测（3 只股票）是一条 13 个 span 的链路，跨网关、回测服务、行情服务：网关 → 回测服务提交接口 → Feign 查股票 → 发 RocketMQ → 消费者 → 线程池里 3 个并行的 Feign 取行情 → 行情服务。补线程池传递之前，这 3 个 Feign 调用各自是一条孤立的链路。采集回补（1 只股票）一条链路：网关 → 采集服务 → 调 Python 采集服务 216 ms → 发 `market-data` → 行情服务消费。去掉 tick 之前 alert-service 每分钟 841 条链路，去掉之后只剩触发提醒的通知链路。
+- 配置中心（2026-12-10，R730 容器）：在 Nacos 把回测的 `max-symbols` 从 20 改成 2，约 0.7 秒后提交 3 只股票的回测返回“一次最多回测 2 只股票”（含一次提交请求的时间），日志 `Refresh keys changed: [stock.backtest.max-symbols]`。把故障演练开关改成 `DELAY_AFTER_INSERT`（3 秒），下一次提交用时 3.09 秒，改回 `NONE` 后 0.08 秒。日志级别改成 debug 后 alert-service 开始输出 DEBUG 日志，改回后停止。
+  - 发现的问题：一开始用 Spring Cloud 自带的 `@ConfigurationProperties` 刷新（setter 重新绑定），把 `max-symbols` 改成 0，日志报校验错误，但值已经被写进去了，接口开始返回“一次最多回测 0 只股票”。改成 `RefreshableProperties` 后，0 和 `abc` 都被拒绝（日志写明 `stock.backtest.maxSymbols=0: must be greater than 0`），接口仍按旧值 2 处理。
 - 故障演练（坏消息）：往 `price-ticks` 写一条不是 JSON 的消息，反序列化失败后进了 `price-ticks.DLT`，消费位点照常前进，分区没有被卡住。
 
 ## 前端
@@ -456,6 +459,7 @@ scripts/eval/             RAG 评测集（rag_eval_set.json）、评测脚本（
 - 两个网关实例各自在内存里计数限流，实际放行量约为配置值的 2 倍（集群限流要部署 Sentinel Token Server）。
 - 容器部署（`deploy/docker-compose.apps.yml`）用 host 网络：XXL-JOB 执行器（23997、23998）只能监听所有网卡，部署后实测经 Tailscale 能连上（有访问令牌保护）。局域网一直是挡住的（ufw 默认拒绝），但 Tailscale 的 `ts-input` 链排在 ufw 前面、放行所有经 `tailscale0` 进来的连接，所以 ufw 规则对 Tailscale 无效；改为在 `raw` 表 PREROUTING 丢弃这两个端口的 Tailscale 流量，实测外部超时、本机调度正常。Sentinel 的命令端口同样监听所有网卡且没有认证，已经去掉（不引入 `sentinel-transport-simple-http`，规则只从 Nacos 读）。CI 不自动部署（服务器没有公网 IP）。
 - XXL-JOB 失败告警还没配邮件。
+- 配置中心的内容以仓库里的 `scripts/nacos/config/` 为准，在控制台上改过要同步回来；没有用 Nacos 的灰度发布和历史版本回滚做演练。Sentinel 规则仍在 public 命名空间，本地开发和 R730 共用一份。被拒绝的错误配置只记日志，没有告警。
 - 链路追踪采样率 100%，Zipkin 用内存存储（最多 30 万个 span，重启清空），没有按错误 / 慢请求的尾部采样；网关访问日志里的 `X-Request-Id` 和 traceId 是两套编号（日志行里两者都有）。
 - RocketMQ 单 NameServer、单 Broker，没有开 ACL（只监听 127.0.0.1）；异步刷盘，断电可能丢最近的消息，没有“超时未完成任务”的补偿扫描。
 - 回测只做多、日线级别，不考虑停牌和涨跌停，没有仓位管理和再平衡。

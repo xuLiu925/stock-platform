@@ -2,7 +2,8 @@ package com.example.stock.alert.service;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.example.stock.alert.client.MarketClient;
-import com.example.stock.alert.config.AlertProperties;
+import com.example.stock.alert.config.AlertRuntimeProperties;
+import com.example.stock.common.config.RefreshableProperties;
 import com.example.stock.alert.entity.NotificationRecord;
 import com.example.stock.alert.entity.PriceAlert;
 import com.example.stock.alert.mapper.NotificationMapper;
@@ -27,7 +28,7 @@ public class AlertService {
     private final NotificationMapper notificationMapper;
     private final MarketClient marketClient;
     private final AlertRuleCache cache;
-    private final AlertProperties props;
+    private final RefreshableProperties<AlertRuntimeProperties> runtime;
 
     public PriceAlert create(long userId, String symbol, String direction, BigDecimal targetPrice) {
         String s = symbol.trim().toUpperCase(Locale.ROOT);
@@ -38,8 +39,9 @@ public class AlertService {
         requireKnownSymbol(s);
         long active = alertMapper.selectCount(Wrappers.<PriceAlert>lambdaQuery()
                 .eq(PriceAlert::getUserId, userId).eq(PriceAlert::getStatus, PriceAlert.ACTIVE));
-        if (active >= props.maxActivePerUser()) {
-            throw new IllegalArgumentException("最多同时设置 " + props.maxActivePerUser() + " 条提醒");
+        int maxActive = runtime.get().maxActivePerUser();   // 读一次：判断和提示用同一个值
+        if (active >= maxActive) {
+            throw new IllegalArgumentException("最多同时设置 " + maxActive + " 条提醒");
         }
         PriceAlert a = new PriceAlert();
         a.setUserId(userId);

@@ -1,0 +1,6 @@
+# 公告问答的检索参数（RagRuntimeProperties），调参不用重启。
+stock:
+  rag:
+    top-k: 5
+    candidates: 20
+    rewrite-enabled: true

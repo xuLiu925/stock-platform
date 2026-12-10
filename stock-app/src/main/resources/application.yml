@@ -7,7 +7,11 @@ spring:
     name: stock-app
   # 本地密码放在 stock-app/application-local.yml（不进 Git），也可以用环境变量 DB_PASSWORD
   config:
-    import: optional:file:./application-local.yml
+    # 依次导入，后面的覆盖前面的，都覆盖本文件里的同名项（配置中心的说明见 spring.cloud.nacos.config）
+    import:
+      - optional:file:./application-local.yml
+      - optional:nacos:stock-common.yaml
+      - optional:nacos:${spring.application.name}.yaml
   datasource:
     # MySQL 在 R730 上，本地先开 SSH 隧道：ssh -N -L 23306:127.0.0.1:23306 -L 23800:127.0.0.1:23800 <user>@<r730>
     # 隧道本身已加密，所以这里 useSSL=false
@@ -33,6 +37,14 @@ spring:
       server-addr: 127.0.0.1:23848
       username: nacos
       password: ${NACOS_PASSWORD:}
+      # 配置中心：stock-common.yaml 所有服务共用（日志级别等），${spring.application.name}.yaml 本服务的运行时参数。
+      # optional：Nacos 连不上或配置不存在时照常启动，用本文件里的默认值；客户端另有本地快照，启动后 Nacos 挂了也能用上次的配置。
+      # 命名空间按环境隔离：本地开发 public，R730 容器 r730。密钥不放 Nacos（配置中心是明文，能登录控制台就看得到）
+      config:
+        enabled: ${NACOS_ENABLED:true}
+        namespace: ${NACOS_CONFIG_NAMESPACE:}
+        group: DEFAULT_GROUP
+        file-extension: yaml
       discovery:
         enabled: ${NACOS_ENABLED:true}
         # 所有服务都在开发电脑上跑，注册 127.0.0.1；不写的话会挑一块网卡的地址（可能是 Tailscale 或局域网），换网络就连不上

@@ -1,0 +1,8 @@
+# 价格提醒服务的运行时参数（AlertRuntimeProperties），改了下一跳 / 下一个请求生效。
+# 模拟行情的开关和间隔（stock.alert.simulator.enabled / interval）只在启动时读，不放这里。
+stock:
+  alert:
+    max-active-per-user: 20
+    simulator:
+      volatility: 0.002
+      mean-reversion: 0.001

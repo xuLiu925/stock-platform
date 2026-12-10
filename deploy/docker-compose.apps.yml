@@ -20,6 +20,8 @@ x-env: &env
   SERVER_ADDRESS: 127.0.0.1
   NACOS_PASSWORD: ${NACOS_PASSWORD:?在 .env 里设置 NACOS_PASSWORD（Nacos 控制台 nacos 账号的密码）}
   SPRING_CLOUD_NACOS_DISCOVERY_NAMESPACE: r730
+  # 配置中心也用 r730 命名空间：和本地开发（public）的配置互不影响
+  NACOS_CONFIG_NAMESPACE: r730
 
 services:
   gateway:

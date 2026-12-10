@@ -42,6 +42,12 @@
             链路追踪（tracing 包）：线程池传递上下文要用 context-propagation（很小，直接引入）；
             Micrometer Tracing API 和 RocketMQ 是 optional，服务自己引入了，对应的配置才生效
         -->
+        <!-- 运行时可刷新的配置（config 包）：监听 Spring Cloud 的配置变化事件；optional，接了 Nacos 配置中心的服务都有 -->
+        <dependency>
+            <groupId>org.springframework.cloud</groupId>
+            <artifactId>spring-cloud-context</artifactId>
+            <optional>true</optional>
+        </dependency>
         <dependency>
             <groupId>io.micrometer</groupId>
             <artifactId>context-propagation</artifactId>

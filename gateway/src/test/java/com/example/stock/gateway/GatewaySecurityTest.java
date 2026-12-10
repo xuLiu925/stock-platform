@@ -24,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "spring.cloud.nacos.discovery.enabled=false",
+        "spring.cloud.nacos.config.enabled=false",
         "spring.cloud.discovery.enabled=false",
         "spring.config.import=",
         // CI 里没有 Nacos：不从 Nacos 读 Sentinel 规则（这里只测鉴权）

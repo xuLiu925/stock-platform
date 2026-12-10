@@ -1,0 +1,6 @@
+# 所有服务共用（Data ID stock-common.yaml，Group DEFAULT_GROUP）。
+# 改日志级别不用重启：Spring Cloud 收到配置变化后会重新设置日志级别（LoggingRebinder）。
+# 排查问题时把某个包临时调到 debug，查完改回 info。
+logging:
+  level:
+    com.example.stock: info

@@ -4,7 +4,8 @@ import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import co.elastic.clients.elasticsearch.core.SearchResponse;
 import co.elastic.clients.elasticsearch.core.search.Hit;
-import com.example.stock.filing.config.FilingProperties;
+import com.example.stock.filing.config.RagRuntimeProperties;
+import com.example.stock.common.config.RefreshableProperties;
 import com.example.stock.filing.search.ChunkDoc;
 import com.example.stock.filing.search.FilingSearchService;
 import com.example.stock.filing.search.SearchFilter;
@@ -47,8 +48,8 @@ public class HybridRetriever {
     private final ElasticsearchClient es;
     private final SecIndexManager indexManager;
     private final EmbeddingService embedding;
-    private final FilingProperties props;
     private final QueryRewriter rewriter;
+    private final RefreshableProperties<RagRuntimeProperties> runtime;
 
     /** 每家公司最近一份 10-K 的报告期末（财年在哪天结束），换财年很少见，进程内缓存 */
     private final Map<String, LocalDate> fyEndCache = new ConcurrentHashMap<>();
@@ -62,12 +63,13 @@ public class HybridRetriever {
     }
 
     public Retrieval retrieve(String question, SearchFilter filter) {
-        return retrieve(question, filter, props.rag().topK(), props.rag().rewriteEnabled());
+        RagRuntimeProperties cfg = runtime.get();
+        return retrieve(question, filter, cfg.topK(), cfg.rewriteEnabled());
     }
 
     /** topK、是否改写可以按请求指定：评测时取全部候选（算各路召回），并对比改写开关 */
     public Retrieval retrieve(String question, SearchFilter filter, int topK, boolean rewrite) {
-        int candidates = props.rag().candidates();
+        int candidates = runtime.get().candidates();
         List<Query> filters = filter.toQueries();
 
         long t0 = System.currentTimeMillis();

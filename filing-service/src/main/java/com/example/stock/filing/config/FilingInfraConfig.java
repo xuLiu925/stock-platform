@@ -1,5 +1,7 @@
 package com.example.stock.filing.config;
 
+import com.example.stock.common.config.RefreshableProperties;
+import org.springframework.core.env.Environment;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.Redisson;
 import org.redisson.api.RedissonClient;
@@ -61,5 +63,11 @@ public class FilingInfraConfig {
                 .setConnectionMinimumIdleSize(1)
                 .setConnectionPoolSize(4);
         return Redisson.create(config);
+    }
+
+    /** 运行时参数：Nacos 改了之后重新绑定、校验通过才替换（见 RefreshableProperties） */
+    @Bean
+    public RefreshableProperties<RagRuntimeProperties> ragRuntime(Environment env, jakarta.validation.Validator validator) {
+        return new RefreshableProperties<>(env, validator, "stock.rag", RagRuntimeProperties.class);
     }
 }

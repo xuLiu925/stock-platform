@@ -1,7 +1,8 @@
 package com.example.stock.alert.sim;
 
 import com.example.stock.alert.client.MarketClient;
-import com.example.stock.alert.config.AlertProperties;
+import com.example.stock.alert.config.AlertRuntimeProperties;
+import com.example.stock.common.config.RefreshableProperties;
 import com.example.stock.alert.mq.PriceTick;
 import com.example.stock.alert.mq.Topics;
 import com.example.stock.common.ApiResponse;
@@ -37,18 +38,16 @@ public class TickSimulator {
 
     private final MarketClient marketClient;
     private final KafkaTemplate<String, Object> kafka;
-    private final double sigma;
-    private final double kappa;
+    private final RefreshableProperties<AlertRuntimeProperties> runtime;
     private final Clock clock;
     private final Random random = new Random();
     private final Map<String, double[]> state = new LinkedHashMap<>();   // symbol -> {price, seq, anchor}
 
-    public TickSimulator(MarketClient marketClient, KafkaTemplate<String, Object> kafka, AlertProperties props,
+    public TickSimulator(MarketClient marketClient, KafkaTemplate<String, Object> kafka, RefreshableProperties<AlertRuntimeProperties> runtime,
                          Clock clock) {
         this.marketClient = marketClient;
         this.kafka = kafka;
-        this.sigma = props.simulator().volatility();
-        this.kappa = props.simulator().meanReversion();
+        this.runtime = runtime;
         this.clock = clock;
     }
 
@@ -57,6 +56,10 @@ public class TickSimulator {
         if (state.isEmpty() && !init()) {
             return;
         }
+        // 每一跳读一次运行时参数：Nacos 里改了波动率，下一跳就生效（不要在构造器里存成 final 字段）
+        AlertRuntimeProperties.Simulator p = runtime.get().simulator();
+        double sigma = p.volatility();
+        double kappa = p.meanReversion();
         for (Map.Entry<String, double[]> e : state.entrySet()) {
             double[] s = e.getValue();
             s[0] = next(s[0], s[2], sigma, kappa, random.nextGaussian());

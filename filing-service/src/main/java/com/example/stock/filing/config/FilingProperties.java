@@ -57,8 +57,6 @@ public record FilingProperties(@Valid @NotNull Collector collector,
      * @param queryEmbedTimeout 问题向量化的超时；超时就退回纯关键词检索
      * @param indexEmbedTimeout 建索引时一批块向量化的超时
      * @param chatTimeout       大模型回答的超时（纯 CPU 推理，一次要几十秒）
-     * @param topK              最终放进提示词的块数
-     * @param candidates        关键词和向量检索各取多少候选，再用 RRF 融合
      * @param maxConcurrent     同时进行的问答数：Ollama 在 CPU 上同一时间只能高效处理一个请求
      * @param breakerOpen       向量模型出错后多久内直接走关键词检索
      */
@@ -69,11 +67,8 @@ public record FilingProperties(@Valid @NotNull Collector collector,
                       @NotNull Duration queryEmbedTimeout,
                       @NotNull Duration indexEmbedTimeout,
                       @NotNull Duration chatTimeout,
-                      int topK,
-                      int candidates,
                       int maxConcurrent,
                       @NotNull Duration breakerOpen,
-                      boolean rewriteEnabled,
                       @NotNull Duration rewriteTimeout) {
     }
 }

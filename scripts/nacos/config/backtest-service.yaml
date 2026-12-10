@@ -1,0 +1,8 @@
+# 回测服务的运行时参数（BacktestRuntimeProperties）。
+# 故障演练：local-tx-fault 改成 DELAY_AFTER_INSERT，下一次提交回测会在插入任务后停顿 local-tx-fault-delay，
+# 这时杀掉进程，看 Broker 的事务回查（见面试问答第 3 阶段）。演练完改回 NONE。
+stock:
+  backtest:
+    max-symbols: 20
+    local-tx-fault: NONE
+    local-tx-fault-delay: 20s

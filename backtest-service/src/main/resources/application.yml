@@ -7,7 +7,11 @@ spring:
   application:
     name: backtest-service
   config:
-    import: optional:file:./application-local.yml
+    # 依次导入，后面的覆盖前面的，都覆盖本文件里的同名项（配置中心的说明见 spring.cloud.nacos.config）
+    import:
+      - optional:file:./application-local.yml
+      - optional:nacos:stock-common.yaml
+      - optional:nacos:${spring.application.name}.yaml
   datasource:
     # 和单体共用一个 MySQL 实例和库，但只读写自己的 backtest_task、backtest_report 两张表；日线通过行情服务的接口获取
     url: jdbc:mysql://127.0.0.1:23306/stock?characterEncoding=utf8&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&useSSL=false&allowPublicKeyRetrieval=true
@@ -29,6 +33,14 @@ spring:
       server-addr: 127.0.0.1:23848
       username: nacos
       password: ${NACOS_PASSWORD:}
+      # 配置中心：stock-common.yaml 所有服务共用（日志级别等），${spring.application.name}.yaml 本服务的运行时参数。
+      # optional：Nacos 连不上或配置不存在时照常启动，用本文件里的默认值；客户端另有本地快照，启动后 Nacos 挂了也能用上次的配置。
+      # 命名空间按环境隔离：本地开发 public，R730 容器 r730。密钥不放 Nacos（配置中心是明文，能登录控制台就看得到）
+      config:
+        enabled: ${NACOS_ENABLED:true}
+        namespace: ${NACOS_CONFIG_NAMESPACE:}
+        group: DEFAULT_GROUP
+        file-extension: yaml
       discovery:
         enabled: ${NACOS_ENABLED:true}
         ip: 127.0.0.1

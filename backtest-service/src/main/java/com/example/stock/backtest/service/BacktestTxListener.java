@@ -2,8 +2,11 @@ package com.example.stock.backtest.service;
 
 import com.example.stock.backtest.entity.BacktestTask;
 import com.example.stock.backtest.mapper.BacktestTaskMapper;
-import com.example.stock.backtest.config.BacktestProperties;
+import com.example.stock.backtest.config.BacktestRuntimeProperties;
+import com.example.stock.common.config.RefreshableProperties;
+import com.example.stock.backtest.config.BacktestRuntimeProperties.LocalTxFault;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Duration;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.rocketmq.spring.annotation.RocketMQTransactionListener;
 import org.apache.rocketmq.spring.core.RocketMQLocalTransactionListener;
@@ -28,21 +31,22 @@ public class BacktestTxListener implements RocketMQLocalTransactionListener {
 
     private final BacktestTaskMapper taskMapper;
     private final ObjectMapper objectMapper;
-    private final BacktestProperties.Backtest cfg;
+    private final RefreshableProperties<BacktestRuntimeProperties> runtime;
 
-    public BacktestTxListener(BacktestTaskMapper taskMapper, ObjectMapper objectMapper, BacktestProperties props) {
+    public BacktestTxListener(BacktestTaskMapper taskMapper, ObjectMapper objectMapper,
+                              RefreshableProperties<BacktestRuntimeProperties> runtime) {
         this.taskMapper = taskMapper;
         this.objectMapper = objectMapper;
-        this.cfg = props.backtest();
+        this.runtime = runtime;
     }
 
     @Override
     public RocketMQLocalTransactionState executeLocalTransaction(Message msg, Object arg) {
         BacktestTask task = (BacktestTask) arg;
         try {
-            faultDelay(BacktestProperties.LocalTxFault.DELAY_BEFORE_INSERT, task.getId());
+            faultDelay(LocalTxFault.DELAY_BEFORE_INSERT, task.getId());
             taskMapper.insert(task);
-            faultDelay(BacktestProperties.LocalTxFault.DELAY_AFTER_INSERT, task.getId());
+            faultDelay(LocalTxFault.DELAY_AFTER_INSERT, task.getId());
             log.info("backtest task {} inserted, commit message", task.getId());
             return RocketMQLocalTransactionState.COMMIT;
         } catch (DuplicateKeyException e) {
@@ -63,13 +67,15 @@ public class BacktestTxListener implements RocketMQLocalTransactionListener {
         return exists ? RocketMQLocalTransactionState.COMMIT : RocketMQLocalTransactionState.ROLLBACK;
     }
 
-    private void faultDelay(BacktestProperties.LocalTxFault point, long taskId) {
+    private void faultDelay(LocalTxFault point, long taskId) {
+        BacktestRuntimeProperties cfg = runtime.get();   // 开关和时长取自同一份配置
         if (cfg.localTxFault() != point) {
             return;
         }
-        log.warn("FAULT INJECTION: sleeping {} at {} for task {}", cfg.localTxFaultDelay(), point, taskId);
+        Duration delay = cfg.localTxFaultDelay();
+        log.warn("FAULT INJECTION: sleeping {} at {} for task {}", delay, point, taskId);
         try {
-            Thread.sleep(cfg.localTxFaultDelay().toMillis());
+            Thread.sleep(delay.toMillis());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }

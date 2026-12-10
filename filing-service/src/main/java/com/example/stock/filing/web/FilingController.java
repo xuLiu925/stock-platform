@@ -7,6 +7,8 @@ import com.example.stock.common.BizException;
 import com.example.stock.common.ErrorCode;
 import com.example.stock.common.PageResult;
 import com.example.stock.filing.config.FilingProperties;
+import com.example.stock.filing.config.RagRuntimeProperties;
+import com.example.stock.common.config.RefreshableProperties;
 import com.example.stock.filing.entity.SecFiling;
 import com.example.stock.filing.mapper.SecFilingMapper;
 import com.example.stock.filing.rag.EmbeddingService;
@@ -58,6 +60,7 @@ public class FilingController {
     private final FilingSyncService syncService;
     private final SecIndexManager indexManager;
     private final FilingProperties props;
+    private final RefreshableProperties<RagRuntimeProperties> ragRuntime;
     private final IndexerGate indexerGate;
     private final EmbeddingService embedding;
 
@@ -106,8 +109,8 @@ public class FilingController {
                                                            @RequestParam(required = false) @Min(1) @Max(60) Integer topK,
                                                            @RequestParam(required = false) Boolean rewrite) {
         return ApiResponse.ok(ragService.retrieve(req.question(), filter(req),
-                topK == null ? props.rag().topK() : topK,
-                rewrite == null ? props.rag().rewriteEnabled() : rewrite));
+                topK == null ? ragRuntime.get().topK() : topK,
+                rewrite == null ? ragRuntime.get().rewriteEnabled() : rewrite));
     }
 
     /**

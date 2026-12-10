@@ -386,3 +386,46 @@ CLIENT / SERVER 成对出现在一次远程调用的两端，PRODUCER / CONSUMER
 
 **Q：为什么用 Zipkin 不用 SkyWalking？**
 SkyWalking 是 Java Agent 字节码增强，不用改代码，自带存储、告警和拓扑，国内用得多；Micrometer Tracing 是 Spring Boot 3 官方的方案（Sleuth 的继任者），和 Spring 的观测体系（指标、链路共用一套 Observation）集成好，可以换成 OpenTelemetry 导出到任何后端。这个项目要讲清楚“链路是怎么传的、哪里会断”，手动补 RocketMQ 和线程池正好能说明原理；用 Agent 的话这些都被自动增强了。
+
+## 15. Nacos 配置中心
+
+**做了什么**：每个服务在 `spring.config.import` 里导入 `optional:nacos:stock-common.yaml`（共用）和 `optional:nacos:${spring.application.name}.yaml`（本服务），后导入的覆盖先导入的，都覆盖 `application.yml`。命名空间按环境分（本地 public，R730 容器 r730）。放进 Nacos 的只有“运行时改了有意义”的参数：
+
+| 服务 | 参数 | 用途 |
+|---|---|---|
+| 共用 | `logging.level.*` | 排查问题时临时开 debug，不用重启 |
+| backtest-service | `max-symbols`、`local-tx-fault(-delay)` | 限流式的业务开关；故障演练开关，演练不再需要重启 |
+| filing-service | `top-k`、`candidates`、`rewrite-enabled` | 调检索参数；改写模型出问题时降级成用原问题检索 |
+| alert-service | `max-active-per-user`、模拟行情波动率和回拉系数 | 业务上限、模拟参数 |
+
+线程池大小、地址、超时、模型名不放：它们在创建线程池 / 客户端时就用掉了，改了也要重启，放进配置中心反而让人以为改了就生效。密钥不放：Nacos 里是明文。
+
+**踩的坑：Spring Cloud 自带的刷新，校验拦不住非法值。**
+Nacos 推送变化 → `ContextRefresher` 更新 Environment → 发 `EnvironmentChangeEvent` → `ConfigurationPropertiesRebinder` 对 `@ConfigurationProperties` Bean 销毁再初始化，靠 setter 在原对象上重新绑定。问题有三个：
+1. record（构造器绑定）没有 setter，刷新不了，而且不报错；
+2. 先赋值、后校验：实测把 `max-symbols` 改成 0，日志报校验错误，但值已经写进去了，接口开始返回“一次最多回测 0 只股票”；
+3. 多个字段逐个赋值，业务线程可能读到一半新一半旧的组合（例如故障开关是新的、停顿时长还是旧的）。
+
+改法（`stock-common` 的 `RefreshableProperties<T>`）：监听 `EnvironmentChangeEvent`，变化的 key 落在自己的前缀下时，用 `Binder` + `ValidationBindHandler` 绑定出一个**新的 record**，校验通过才用 volatile 引用整体替换，失败就记录具体字段、保留旧值。业务代码每次用时调 `get()`，一次请求里只取一次（判断和提示用同一个值）。实测 0 和 `abc` 都被拒绝，接口仍按旧值处理。
+
+**Q：配置推送是怎么做到秒级的？**
+Nacos 2.x 以后客户端和服务端之间是 gRPC 长连接：客户端启动时订阅配置（上报 dataId + group + 内容的 MD5），配置变了服务端主动推一个“变更通知”，客户端再来拉新内容、比对 MD5，然后回调监听器。1.x 是 HTTP 长轮询（客户端发一个挂起 30 秒的请求，期间有变化立即返回）。本项目实测发布到生效约 0.7 秒。
+
+**Q：Nacos 挂了会怎样？**
+启动时：`optional:` 导入拿不到配置就用 `application.yml` 的默认值启动（不加 `optional:` 则启动失败，看业务更怕“带着默认值跑”还是“起不来”）。运行中：客户端在本地磁盘有快照（`~/nacos/config`），连不上服务端时用快照，已经生效的配置不受影响，只是改不了。
+
+**Q：@RefreshScope 和 @ConfigurationProperties 刷新有什么区别？**
+`@RefreshScope` 的 Bean 外面是一个代理，刷新时把缓存的实例丢掉，下次调用重新创建（适合 `@Value` 注入、需要按新配置重建的对象，比如客户端）；代价是创建时机变得不确定，final 类（record）没法被代理。`@ConfigurationProperties` 是原对象重新绑定，不重建 Bean。本项目两者都没用，原因见上面的坑。
+
+**Q：配置变更怎么保证安全？**
+1. 校验：客户端拒绝非法值（本项目），发布前格式检查（`publish_config.py` 用 PyYAML 解析）；
+2. 灰度：Nacos 支持按 IP 灰度发布（Beta），先推给一台实例观察；
+3. 回滚：Nacos 保留历史版本，可以一键回滚；
+4. 权限和审计：开鉴权（本项目已开），谁改了什么有记录；
+5. 配置即代码：以仓库里的文件为准，改动走代码评审，控制台只用于紧急操作（改完要同步回仓库）。
+
+**Q：命名空间、Group、Data ID 怎么规划？**
+命名空间隔离环境（dev / test / prod，或者本项目的本地 / R730），不同命名空间的配置和服务实例互相看不见；Group 区分用途（本项目 `DEFAULT_GROUP` 放业务配置，`SENTINEL_GROUP` 放限流规则）；Data ID 一个服务一份，加一份共享配置。
+
+**Q：配置中心和 Apollo 比？**
+Apollo（携程）配置管理更完善：灰度、权限、审计、多集群、发布审批都是一等功能，有独立的 Portal；Nacos 把注册中心和配置中心合在一起，部署简单，Spring Cloud Alibaba 集成好，本项目已经用它做注册中心，所以选 Nacos。

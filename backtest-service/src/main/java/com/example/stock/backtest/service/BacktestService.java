@@ -12,6 +12,8 @@ import com.example.stock.backtest.web.BacktestTaskVO;
 import com.example.stock.common.BizException;
 import com.example.stock.common.ErrorCode;
 import com.example.stock.backtest.config.BacktestProperties;
+import com.example.stock.backtest.config.BacktestRuntimeProperties;
+import com.example.stock.common.config.RefreshableProperties;
 import com.example.stock.backtest.client.MarketData;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -55,10 +57,12 @@ public class BacktestService {
     private final ObjectMapper objectMapper;
     private final Clock clock;
     private final BacktestProperties.Backtest cfg;
+    private final RefreshableProperties<BacktestRuntimeProperties> runtime;
 
     public BacktestService(BacktestTaskMapper taskMapper, BacktestReportMapper reportMapper, StrategyRegistry registry,
                            MarketData marketData, RocketMQTemplate rocketMQTemplate, ObjectMapper objectMapper,
-                           Clock clock, BacktestProperties props) {
+                           Clock clock, BacktestProperties props,
+                           RefreshableProperties<BacktestRuntimeProperties> runtime) {
         this.taskMapper = taskMapper;
         this.reportMapper = reportMapper;
         this.registry = registry;
@@ -67,6 +71,7 @@ public class BacktestService {
         this.objectMapper = objectMapper;
         this.clock = clock;
         this.cfg = props.backtest();
+        this.runtime = runtime;
     }
 
     public record Submitted(BacktestTaskVO task, boolean created) {
@@ -144,8 +149,9 @@ public class BacktestService {
 
         // 向行情服务校验股票：不存在抛 404，行情服务不可用抛 503
         Set<String> symbols = new LinkedHashSet<>(marketData.requireSymbols(req.symbols()));
-        if (symbols.size() > cfg.maxSymbols()) {
-            throw new IllegalArgumentException("一次最多回测 " + cfg.maxSymbols() + " 只股票");
+        int maxSymbols = runtime.get().maxSymbols();   // 读一次：判断和提示用同一个值（Nacos 可能正好在中间改了）
+        if (symbols.size() > maxSymbols) {
+            throw new IllegalArgumentException("一次最多回测 " + maxSymbols + " 只股票");
         }
         LocalDate today = LocalDate.now(clock.withZone(NEW_YORK));
         if (req.start().isBefore(cfg.earliestStart())) {
