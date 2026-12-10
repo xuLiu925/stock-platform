@@ -22,6 +22,12 @@ spring:
     baseline-version: 0
   jackson:
     time-zone: UTC
+  task:
+    scheduling:
+      pool:
+        # 默认只有 1 个调度线程：规则缓存刷新时数据库卡住（例如隧道半断开），模拟行情也会跟着停。
+        # 模拟行情和缓存刷新各占一个线程
+        size: 2
   cloud:
     nacos:
       server-addr: 127.0.0.1:23848
@@ -77,6 +83,7 @@ stock:
       enabled: true
       interval: 1s
       volatility: 0.002
+      mean-reversion: 0.001
 
 logging:
   level:
