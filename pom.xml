@@ -24,6 +24,7 @@
         <module>filing-service</module>
         <module>backtest-service</module>
         <module>collect-service</module>
+        <module>gateway</module>
     </modules>
 
     <properties>

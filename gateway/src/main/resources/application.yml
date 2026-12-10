@@ -1,0 +1,89 @@
+server:
+  port: 8080
+
+# 统一入口（原来单体的 8080 让给网关，单体 stock-app 改到 8081）。
+# JWT 密钥放 gateway/application-local.yml（gateway.auth.jwt-secret，不进 Git）或环境变量 GATEWAY_JWT_SECRET
+spring:
+  application:
+    name: gateway
+  config:
+    import: optional:file:./application-local.yml
+  cloud:
+    nacos:
+      server-addr: 127.0.0.1:23848
+      username: nacos
+      password: ${NACOS_PASSWORD:}
+      discovery:
+        enabled: ${NACOS_ENABLED:true}
+        ip: 127.0.0.1
+    # Sentinel 网关限流。资源名就是路由 ID（market、filing-ask……）。
+    # 规则不写在代码里，从 Nacos 配置中心读（Data ID gateway-flow-rules，见 scripts/nacos/），改了立即生效、重启不丢。
+    # 没部署 Sentinel 控制台：规则以 Nacos 为准，控制台改的规则不会写回 Nacos，反而容易不一致。
+    sentinel:
+      eager: true
+      transport:
+        # 本机的 Sentinel 命令端口（查看实时指标：curl localhost:8719/cnode?id=market），只监听本机
+        port: 8719
+      datasource:
+        gw-flow:
+          nacos:
+            server-addr: ${spring.cloud.nacos.server-addr}
+            username: ${spring.cloud.nacos.username}
+            password: ${spring.cloud.nacos.password}
+            data-id: gateway-flow-rules
+            group-id: SENTINEL_GROUP
+            data-type: json
+            rule-type: gw-flow
+      scg:
+        # 被限流时返回 429 和统一格式的 JSON（默认是一段英文文本）
+        fallback:
+          mode: response
+          response-status: 429
+          content-type: application/json
+          response-body: '{"code":42900,"message":"请求太频繁，请稍后再试","data":null}'
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            connect-timeout: 2000
+            # 默认没有响应超时，后端卡住时网关的连接会一直挂着；问答单独放宽
+            response-timeout: 15s
+          # 路由按路径前缀匹配，lb:// 表示从 Nacos 取实例、由 LoadBalancer 选一个。
+          # 没有任何一条路由匹配 /internal/**，另有 InternalPathBlockFilter 显式拦截
+          routes:
+            - id: market
+              uri: lb://stock-app
+              predicates:
+                - Path=/api/stocks/**,/api/rank/**,/api/watchlist,/api/watchlist/**
+            - id: collect
+              uri: lb://collect-service
+              predicates:
+                - Path=/api/collect/**
+            - id: backtest
+              uri: lb://backtest-service
+              predicates:
+                - Path=/api/backtests,/api/backtests/**
+            # 问答一次几十秒（纯 CPU 推理），单独一条路由放宽超时；排在 filing 前面，先匹配
+            - id: filing-ask
+              uri: lb://filing-service
+              predicates:
+                - Path=/api/filings/ask,/api/filings/ask/stream
+              metadata:
+                response-timeout: 180000
+            # 关键词搜索单独一条路由，Sentinel 按路由 ID 给它单独的限流阈值
+            - id: filing-search
+              uri: lb://filing-service
+              predicates:
+                - Path=/api/filings/search
+            - id: filing
+              uri: lb://filing-service
+              predicates:
+                - Path=/api/filings,/api/filings/**
+
+gateway:
+  auth:
+    jwt-secret: ${GATEWAY_JWT_SECRET:}
+
+logging:
+  level:
+    com.example.stock: info

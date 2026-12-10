@@ -1,0 +1,32 @@
+[
+  {
+    "resource": "market",
+    "resourceMode": 0,
+    "grade": 1,
+    "count": 300,
+    "intervalSec": 1,
+    "controlBehavior": 0,
+    "burst": 0
+  },
+  {
+    "resource": "filing-search",
+    "resourceMode": 0,
+    "grade": 1,
+    "count": 150,
+    "intervalSec": 1,
+    "controlBehavior": 0,
+    "burst": 0
+  },
+  {
+    "resource": "filing-ask",
+    "resourceMode": 0,
+    "grade": 1,
+    "count": 3,
+    "intervalSec": 60,
+    "controlBehavior": 0,
+    "burst": 0,
+    "paramItem": {
+      "parseStrategy": 0
+    }
+  }
+]
